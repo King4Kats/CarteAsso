@@ -76,7 +76,7 @@ function charger(): Index {
   const chemin = fichier();
   if (!chemin) { index = idx; return idx; } // sans référentiel : on retombe sur l'ancien comportement
   const anciennes: string[][] = [];
-  for (const ligne of readFileSync(chemin, "utf8").split("\n")) {
+  for (const ligne of readFileSync(chemin, "utf8").split(/\r?\n/)) {
     if (!ligne || ligne.startsWith("#")) continue;
     const f = ligne.split("\t");
     if (f[0] === "D") { anciennes.push(f); continue; }
