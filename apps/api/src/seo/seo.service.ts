@@ -881,10 +881,15 @@ ${sections}`;
     return { urls, mod };
   }
 
-  // Fiches d'associations dans le sitemap : seulement les « riches » (site ou réseau social
-  // vérifié, ~220 000 en 11/2026). Les autres fiches restent trouvables par les liens des
-  // pages communes. Le nombre change peu : recalculé toutes les 6 h.
-  private readonly RICHE = sql`(coalesce(website, '') <> '' OR coalesce(social, '{}'::jsonb) ?| array['website','facebook','instagram','helloasso'])`;
+  // Fiches d'associations dans le sitemap : seulement les plus complètes, c'est-à-dire
+  // au moins un lien VÉRIFIÉ par le pipeline (colonne `social`) ET une présentation.
+  // Le site brut déclaré au RNA (colonne `website`, souvent périmé) ne suffit plus.
+  // Pourquoi (03/12/2026) : avec 255 000 fiches dans le plan, Google laissait
+  // 258 000 pages « détectées, non indexées » ; un site jeune n'a qu'un petit budget
+  // d'exploration, autant le consacrer aux communes et aux meilleures fiches. Les
+  // autres fiches restent en ligne, indexables, et trouvables par les pages communes.
+  // Le nombre change peu : recalculé toutes les 6 h.
+  private readonly RICHE = sql`(coalesce(social, '{}'::jsonb) ?| array['website','facebook','instagram','helloasso'] AND coalesce(description, '') <> '')`;
   private nbRiches: { at: number; n: number } | null = null;
   private async nombreFichesRiches(): Promise<number> {
     if (this.nbRiches && Date.now() - this.nbRiches.at < 6 * 3600 * 1000) return this.nbRiches.n;
