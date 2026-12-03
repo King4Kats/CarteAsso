@@ -10,10 +10,17 @@
  * nginx envoie TOUT chemin à 1 ou 2 segments vers l'API ; un slug inconnu (404) est rendu par
  * l'application, avec le code 404 (deploy/nginx.conf).
  */
-import { Controller, Get, Header, NotFoundException, Param, Query, StreamableFile, UseGuards } from "@nestjs/common";
+import { Controller, Get, Header, NotFoundException, Param, Query, Res, StreamableFile, UseGuards } from "@nestjs/common";
 import { RechercheRateLimitGuard } from "../common/recherche-rate-limit.guard";
 import { PagesOuvertes } from "../ouvert/ouvert.pages";
-import { SeoService } from "./seo.service";
+import { BASE, SeoService } from "./seo.service";
+
+// Le strict nécessaire de la réponse Express (le paquet de types d'Express n'est pas installé).
+interface Reponse {
+  redirect(status: number, url: string): void;
+  setHeader(nom: string, valeur: string): void;
+  send(corps: string): void;
+}
 
 // Préfixe "seo" -> routes réelles /api/seo/... ; nginx réécrit les URL propres
 // (/vendee/challans -> /api/seo/vendee/challans) pour que Google voie des URL propres.
@@ -125,11 +132,23 @@ export class SeoController {
   // Liste intégrable (iframe) d'une commune. nginx lève l'interdiction d'iframe
   // UNIQUEMENT sur /embed/ (voir deploy/nginx.conf).
   @Get("embed/:dept/:slug")
-  @Header("Content-Type", "text/html; charset=utf-8")
-  async embed(@Param("dept") dept: string, @Param("slug") slug: string): Promise<string> {
+  async embed(@Param("dept") dept: string, @Param("slug") slug: string, @Res() res: Reponse): Promise<void> {
     const html = await this.svc.embedCommune(dept, slug);
-    if (!html) throw new NotFoundException("Commune introuvable");
-    return html;
+    if (html) return this.html(res, html);
+    // Ancienne adresse (une page par orthographe avant le 03/12/2026) : des mairies ont
+    // peut-être collé l'iframe ; on la renvoie vers la liste de la commune regroupée.
+    const nouvelle = await this.svc.redirectionCommune(dept, slug);
+    if (nouvelle) return res.redirect(301, `${BASE}/embed/${nouvelle}`);
+    throw new NotFoundException("Commune introuvable");
+  }
+
+  // Points de la carte d'une page commune (chargés par /carte-commune.js).
+  @Get("points/:dept/:slug")
+  @Header("Cache-Control", "public, max-age=3600")
+  async points(@Param("dept") dept: string, @Param("slug") slug: string) {
+    const p = await this.svc.pointsCommune(dept, slug);
+    if (!p) throw new NotFoundException("Commune introuvable");
+    return p;
   }
 
   // Images de partage : /og/chiffres.png, /og/<dept>.png, /og/<dept>/<slug>.png
@@ -163,15 +182,23 @@ export class SeoController {
   // /<dept>/<slug> : si <slug> est un thème (associations-sportives…) -> page
   // catégorie×département ; sinon c'est une commune.
   @Get(":dept/:slug")
-  @Header("Content-Type", "text/html; charset=utf-8")
-  async commune(@Param("dept") dept: string, @Param("slug") slug: string): Promise<string> {
+  async commune(@Param("dept") dept: string, @Param("slug") slug: string, @Res() res: Reponse): Promise<void> {
     if (this.svc.isCategorySlug(slug)) {
       const cat = await this.svc.deptCategoryPage(dept, slug);
       if (!cat) throw new NotFoundException("Thème non couvert pour ce département");
-      return cat;
+      return this.html(res, cat);
     }
     const html = await this.svc.communePage(dept, slug);
-    if (!html) throw new NotFoundException("Commune introuvable");
-    return html;
+    if (html) return this.html(res, html);
+    // Ancienne adresse d'une orthographe du RNA (/vendee/roche-sur-yon) : 301 vers la page
+    // de la commune officielle (/vendee/la-roche-sur-yon). Google transfère le référencement.
+    const nouvelle = await this.svc.redirectionCommune(dept, slug);
+    if (nouvelle) return res.redirect(301, `${BASE}/${nouvelle}`);
+    throw new NotFoundException("Commune introuvable");
+  }
+
+  private html(res: Reponse, corps: string): void {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(corps);
   }
 }

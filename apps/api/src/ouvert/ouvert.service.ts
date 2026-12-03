@@ -293,9 +293,14 @@ export class OuvertService {
     `);
     const l = r.rows[0];
     if (!l) return null;
+    // Nom OFFICIEL de la commune (« La Roche-sur-Yon » et pas « Roche-sur-Yon » ou
+    // « LA ROCHE-SUR-YON » comme le RNA l'écrit parfois) et lien vers sa page.
+    const commune = await this.seo.communeDe(l.department, l.city, l.postal_code);
+    const ouverte = this.versOuverte(l);
     return {
-      ...this.versOuverte(l),
-      page_commune: await this.seo.lienCommune(l.department, l.city),
+      ...ouverte,
+      commune: commune?.display ?? ouverte.commune,
+      page_commune: commune?.url ?? null,
       adresse_carte: `${BASE}/`,
     };
   }
