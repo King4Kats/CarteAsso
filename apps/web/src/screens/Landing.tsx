@@ -410,7 +410,7 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
 
           {/* Illustration du pipeline */}
           <img
-            src="/pipeline.svg"
+            src="/pipeline.svg?v=2"
             alt="Le pipeline en 3 étapes : on cherche les liens sur le web, une IA les vérifie, puis on affiche une fiche notée."
             loading="lazy"
             style={{ display: "block", width: "100%", maxWidth: 880, margin: "8px auto 48px" }}
