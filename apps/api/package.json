@@ -11,7 +11,8 @@
     "db:seed": "ts-node -T src/db/seed.ts",
     "search:reindex": "ts-node -T src/search/reindex.ts",
     "import:rna": "ts-node -T src/import/rna/cli.ts",
-    "regeocode:missing": "ts-node -T src/import/rna/regeocode-missing.ts"
+    "regeocode:missing": "ts-node -T src/import/rna/regeocode-missing.ts",
+    "reposer:commune": "ts-node -T src/import/rna/reposer-sur-commune.ts"
   },
   "dependencies": {
     "@carteasso/shared": "workspace:*",
