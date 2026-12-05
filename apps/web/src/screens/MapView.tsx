@@ -17,9 +17,34 @@ import { AssoSheet } from "../components/AssoSheet";
 import type { ExploreOpts } from "./Landing";
 import type { DeptMeta } from "../data/departements";
 
-// Regroupement des points : au-delà de ce zoom, les associations ne sont plus regroupées
-// (sauf celles posées exactement au même endroit, qu'un clic liste).
+// Regroupement des points : au-delà de ce zoom, les associations ne sont plus regroupées.
 const CLUSTER_MAX_ZOOM = 16;
+// Associations posées EXACTEMENT au même endroit (souvent le centre de la commune, faute
+// d'adresse précise) : au-delà du zoom de regroupement, elles s'empilaient et n'en
+// montraient qu'une (« 9 assos ici », puis un seul point au zoom suivant, vu le 05/12/2026).
+// On les écarte en cercle autour de leur position, comme le faisait leaflet.markercluster.
+// Au-delà de ce nombre, le cercle prendrait tout l'écran : on garde une pastille qui liste.
+const ECART_MAX = 60;
+
+/** Positions (en pixels, autour de 0,0) des points écartés : un cercle jusqu'à 10 points,
+ *  une spirale au-delà (même principe que le « spiderfy » de leaflet.markercluster). */
+function positionsEcartees(n: number): [number, number][] {
+  if (n <= 10) {
+    const r = Math.max(30, (n * 34) / (2 * Math.PI));
+    return Array.from({ length: n }, (_, i) => {
+      const a = (2 * Math.PI * i) / n - Math.PI / 2;
+      return [r * Math.cos(a), r * Math.sin(a)];
+    });
+  }
+  const res: [number, number][] = [];
+  let longueur = 26; let angle = 0;
+  for (let i = 0; i < n; i++) {
+    angle += 32 / longueur + i * 0.0005;
+    res.push([longueur * Math.cos(angle), longueur * Math.sin(angle)]);
+    longueur += (6 * 2 * Math.PI) / angle;
+  }
+  return res;
+}
 const CAT_IDS = CATEGORIES.map((c) => c.id);
 type PinProps = { id: string; name: string; city: string; cat: string; approx: boolean };
 type CatCounts = Record<string, number>;
@@ -97,6 +122,10 @@ export function MapView({ initial, onHome, onPortal, dept }: {
   const mapElRef = useRef<HTMLDivElement>(null);                                // la balise HTML qui contient la carte
   const layerRef = useRef<L.LayerGroup | null>(null);                           // les paquets et points dessinés
   const [loading, setLoading] = useState(true);                                 // points du département en cours de chargement
+  // Paquet indivisible ouvert en cercle par un clic, avec le zoom où il l'a été : refermé
+  // si le zoom change ou au clic dans le vide, mais PAS quand on ouvre la fiche d'un de ses
+  // points (la carte se recentre sans changer de zoom) : on peut les parcourir un par un.
+  const ecarteRef = useRef<{ id: number; zoom: number } | null>(null);
   const didFitRef = useRef(false);                                              // recentrage initial déjà fait ?
 
   /* ---- points carte : chargés UNE FOIS par département (fluide ensuite, pas de
@@ -275,7 +304,9 @@ export function MapView({ initial, onHome, onPortal, dept }: {
     layer.clearLayers();
     const b = map.getBounds().pad(0.2); // une marge : pas de trou en bord d'écran pendant un glissé
     const zoom = Math.round(map.getZoom());
+    if (ecarteRef.current && ecarteRef.current.zoom !== zoom) ecarteRef.current = null;
     const feats = index.getClusters([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom);
+    const seuls: { lat: number; lng: number; props: PinProps }[] = [];
 
     for (const f of feats) {
       const [lng, lat] = f.geometry.coordinates;
@@ -297,28 +328,83 @@ export function MapView({ initial, onHome, onPortal, dept }: {
           }),
         });
         const id = props.cluster_id as number;
-        m.on("click", () => {
+        // Paquet déjà ouvert : ses associations sont dessinées en cercle à la place.
+        if (ecarteRef.current?.id === id) {
+          dessinerEcart(lat, lng, (index.getLeaves(id, ECART_MAX) as { properties: PinProps }[]).map((l) => l.properties));
+          continue;
+        }
+        m.on("click", (ev) => {
+          L.DomEvent.stopPropagation(ev);
           const z = index.getClusterExpansionZoom(id);
           if (z <= CLUSTER_MAX_ZOOM) { map.flyTo([lat, lng], z, { duration: 0.5 }); return; }
-          // Associations au MÊME endroit (souvent le centre de la commune) : on les liste.
-          const leaves = index.getLeaves(id, 60) as { properties: PinProps }[];
-          const html = `<div class="cm-pop-inner"><div class="pp-cat">${n} associations ici</div>` +
-            leaves.map((l) => `<a href="#" class="pp-name" data-id="${l.properties.id}" style="display:block;margin:4px 0">${esc(l.properties.name)}</a>`).join("") +
-            (n > leaves.length ? `<div class="pp-city">… et ${n - leaves.length} autres : zoomez ou filtrez</div>` : "") + `</div>`;
-          const pop = L.popup({ className: "cm-pop", maxHeight: 280, autoPan: true }).setLatLng([lat, lng]).setContent(html).openOn(map);
-          pop.getElement()?.addEventListener("click", (ev) => {
-            const a = (ev.target as HTMLElement).closest("a[data-id]") as HTMLElement | null;
-            if (!a) return;
-            ev.preventDefault();
-            map.closePopup();
-            void openById(a.dataset.id!);
-          });
+          // Associations au MÊME endroit : elles s'écartent en cercle, sur place.
+          if (n <= ECART_MAX) { ecarteRef.current = { id, zoom }; render(); return; }
+          listerIci(lat, lng, n, (index.getLeaves(id, ECART_MAX) as { properties: PinProps }[]).map((l) => l.properties));
         });
         layer.addLayer(m);
         continue;
       }
+      seuls.push({ lat, lng, props });
+    }
 
-      // Point seul : même pastille qu'avant, mini-fiche au survol, fiche complète au clic.
+    // Points seuls, rangés par position exacte : ceux qui partagent la même s'écartent.
+    const parPosition = new Map<string, { lat: number; lng: number; props: PinProps }[]>();
+    for (const pt of seuls) {
+      const cle = `${pt.lat.toFixed(6)},${pt.lng.toFixed(6)}`;
+      const g = parPosition.get(cle);
+      if (g) g.push(pt); else parPosition.set(cle, [pt]);
+    }
+    for (const groupe of parPosition.values()) {
+      if (groupe.length === 1) { layer.addLayer(epingle(groupe[0].lat, groupe[0].lng, groupe[0].props)); continue; }
+      const { lat, lng } = groupe[0];
+      if (groupe.length > ECART_MAX) {
+        // Trop nombreuses pour un cercle lisible : pastille grise qui les liste.
+        const n = groupe.length;
+        const m = L.marker([lat, lng], {
+          icon: L.divIcon({
+            className: "",
+            html: `<div class="confetti-cluster" style="--cat:var(--ink-2);width:48px;height:48px;font-size:12.5px">${n}</div>`,
+            iconSize: [48, 48], iconAnchor: [24, 24],
+          }),
+        });
+        m.on("click", () => listerIci(lat, lng, n, groupe.slice(0, ECART_MAX).map((g) => g.props)));
+        layer.addLayer(m);
+        continue;
+      }
+      dessinerEcart(lat, lng, groupe.map((g) => g.props));
+    }
+
+    // Cercle (spirale au-delà de 10) : chaque association reliée par un fil à leur position commune.
+    function dessinerEcart(lat: number, lng: number, items: PinProps[]) {
+      const centre = map!.latLngToLayerPoint([lat, lng]);
+      // Petit point gris au centre : la vraie position commune.
+      layer.addLayer(L.circleMarker([lat, lng], {
+        radius: 3, color: "#fff", weight: 1.5, fillColor: "#6b7083", fillOpacity: 1, interactive: false,
+      }));
+      positionsEcartees(items.length).forEach(([dx, dy], i) => {
+        const pos = map!.layerPointToLatLng(L.point(centre.x + dx, centre.y + dy));
+        layer.addLayer(L.polyline([[lat, lng], pos], { color: "#6b7083", weight: 1.5, opacity: 0.55, interactive: false }));
+        layer.addLayer(epingle(pos.lat, pos.lng, items[i]));
+      });
+    }
+
+    // Liste cliquable des associations d'un même endroit (quand elles sont trop nombreuses).
+    function listerIci(lat: number, lng: number, n: number, items: PinProps[]) {
+      const html = `<div class="cm-pop-inner"><div class="pp-cat">${n} associations ici</div>` +
+        items.map((it) => `<a href="#" class="pp-name" data-id="${it.id}" style="display:block;margin:4px 0">${esc(it.name)}</a>`).join("") +
+        (n > items.length ? `<div class="pp-city">… et ${n - items.length} autres : filtrez par thème</div>` : "") + `</div>`;
+      const pop = L.popup({ className: "cm-pop", maxHeight: 280, autoPan: true }).setLatLng([lat, lng]).setContent(html).openOn(map!);
+      pop.getElement()?.addEventListener("click", (ev) => {
+        const a = (ev.target as HTMLElement).closest("a[data-id]") as HTMLElement | null;
+        if (!a) return;
+        ev.preventDefault();
+        map!.closePopup();
+        void openById(a.dataset.id!);
+      });
+    }
+
+    // Point seul : même pastille qu'avant, mini-fiche au survol, fiche complète au clic.
+    function epingle(lat: number, lng: number, props: PinProps): L.Marker {
       const c = catById(props.cat);
       const marker = L.marker([lat, lng], {
         icon: L.divIcon({
@@ -341,7 +427,7 @@ export function MapView({ initial, onHome, onPortal, dept }: {
       });
       marker.on("mouseout", () => marker.closePopup());
       marker.on("click", () => void openById(props.id));
-      layer.addLayer(marker);
+      return marker;
     }
   }, [index, openById]);
 
@@ -350,8 +436,11 @@ export function MapView({ initial, onHome, onPortal, dept }: {
     const map = mapRef.current;
     if (!map) return;
     render();
+    // Un clic dans le vide referme le cercle ouvert (un changement de zoom aussi, dans render).
+    const fermer = () => { if (ecarteRef.current !== null) { ecarteRef.current = null; render(); } };
     map.on("moveend", render);
-    return () => { map.off("moveend", render); };
+    map.on("click", fermer);
+    return () => { map.off("moveend", render); map.off("click", fermer); };
   }, [render]);
 
   // Cadre la carte sur le département DÈS que ses points arrivent (une seule fois, sauf si
