@@ -346,17 +346,24 @@ export class SeoService implements OnModuleInit {
     const proche = c.lat != null && c.lon != null
       ? sql`ST_X(location) BETWEEN ${c.lon - 0.4} AND ${c.lon + 0.4} AND ST_Y(location) BETWEEN ${c.lat - 0.4} AND ${c.lat + 0.4}`
       : sql`NOT (abs(ST_X(location)) < 0.01 AND abs(ST_Y(location)) < 0.01)`;
-    const r = await this.db.execute<{ id: string; name: string; category_id: string; lat: number; lng: number }>(sql`
-      SELECT id, name, category_id, ST_Y(location) AS lat, ST_X(location) AS lng
+    const r = await this.db.execute<{ id: string; name: string; category_id: string; lat: number; lng: number; approx: boolean }>(sql`
+      SELECT id, name, category_id, ST_Y(location) AS lat, ST_X(location) AS lng,
+             (meta->>'geoApprox') = 'true' AS approx
       FROM associations
       WHERE ${this.filtreCommune(c)} AND location IS NOT NULL AND ${proche}
         ${theme ? sql`AND category_id = ${theme}` : sql``}
       ORDER BY (coalesce(social, '{}'::jsonb) <> '{}'::jsonb) DESC, name ASC
       LIMIT 4000
     `);
+    // Associations sans adresse précise : posées au hasard près du centre de la commune
+    // (meta.geoApprox). On les ramène toutes au centre : la carte les regroupe en un seul
+    // point qui les liste, au lieu d'un nuage de points sans signification (05/12/2026).
+    const centre = c.lat != null && c.lon != null ? [Math.round(c.lat * 1e5) / 1e5, Math.round(c.lon * 1e5) / 1e5] : null;
     const data = {
-      points: r.rows.map((a): [number, number, string, string, string] =>
-        [Math.round(a.lat * 1e5) / 1e5, Math.round(a.lng * 1e5) / 1e5, a.id, nomLisible(a.name), a.category_id]),
+      points: r.rows.map((a): [number, number, string, string, string] => {
+        const [la, lo] = a.approx && centre ? centre : [Math.round(a.lat * 1e5) / 1e5, Math.round(a.lng * 1e5) / 1e5];
+        return [la, lo, a.id, nomLisible(a.name), a.category_id];
+      }),
     };
     // Cache borné : 300 communes au plus (les plus récentes), 30 minutes chacune.
     if (this.cachePoints.size >= 300) this.cachePoints.delete(this.cachePoints.keys().next().value!);
@@ -675,7 +682,7 @@ ${this.integrerBox(c.deptSlug, c.slug, c.display)}
 ${voisines ? `<h2>${voisinesTitre}</h2>\n<div class="deps">${voisines}</div>` : ""}`;
     const share = this.shareBar(url, `Les ${c.n} associations ${deCommune(c.display)}, sur une carte :`);
     const head = `<style>.carte{height:420px;border:1px solid var(--line);border-radius:12px;background:var(--soft);overflow:hidden}.carte p{padding:16px}@media(max-width:600px){.carte{height:320px}}</style>
-<script defer src="/carte-commune.js?v=1"></script>
+<script defer src="/carte-commune.js?v=2"></script>
 `;
     return this.doc({ title, desc, canonical: url, jsonld, body, share, head, og: `${BASE}/og/${c.deptSlug}/${c.slug}.png` });
   }
@@ -767,7 +774,7 @@ ${faqHtml}
 ${autresThemes ? `<h2>Autres associations ${esc(aCommune(c.display))}</h2>\n<div class="deps">${autresThemes}</div>` : ""}
 ${prochesLiens ? `<h2>${esc(maj(phrase))} près ${esc(deCommune(c.display))}</h2>\n<div class="deps">${prochesLiens}</div>` : ""}`;
     const head = `<style>.carte{height:380px;border:1px solid var(--line);border-radius:12px;background:var(--soft);overflow:hidden}.carte p{padding:16px}@media(max-width:600px){.carte{height:300px}}</style>
-<script defer src="/carte-commune.js?v=1"></script>
+<script defer src="/carte-commune.js?v=2"></script>
 `;
     return this.doc({ title: titre, desc, canonical: url, jsonld, body, head, og: `${BASE}/og/${c.deptSlug}/${c.slug}.png`,
       share: this.shareBar(url, `Les ${n} ${phrase} ${deCommune(c.display)}, sur une carte :`) });
@@ -784,10 +791,10 @@ ${prochesLiens ? `<h2>${esc(maj(phrase))} près ${esc(deCommune(c.display))}</h2
    *  (iframe -> lien retour), l'asso pose le badge. Sans JS : le code est dans un
    *  textarea en lecture seule, à sélectionner. */
   private integrerBox(deptSlug: string, slug: string, display: string): string {
-    const iframe = `<iframe src="${BASE}/embed/${deptSlug}/${slug}" title="Associations ${esc(deCommune(display))} — CarteAsso" width="100%" height="520" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
+    const iframe = `<iframe src="${BASE}/embed/${deptSlug}/${slug}" title="Associations ${esc(deCommune(display))} — CarteAsso" width="100%" height="760" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
     return `<div class="box">
 <h2>Mairie, office de tourisme : affichez les associations ${esc(deCommune(display))}</h2>
-<p class="lead" style="margin-bottom:12px">Copiez ce code dans une page de votre site. La liste se met à jour toute seule, gratuitement. <a href="/mairies">Mode d'emploi pour les mairies</a>.</p>
+<p class="lead" style="margin-bottom:12px">Copiez ce code dans une page de votre site : la carte de la commune avec toutes ses associations, puis leur liste. Tout se met à jour tout seul, gratuitement. <a href="/mairies">Mode d'emploi pour les mairies</a>.</p>
 <textarea class="code" rows="3" readonly aria-label="Code à intégrer">${esc(iframe)}</textarea>
 <p class="lead" style="margin:16px 0 0">Vous êtes une association ${esc(deCommune(display))} ? <a href="/badge">Ajoutez le badge « Référencée sur CarteAsso »</a> à votre site.</p>
 </div>`;
@@ -824,8 +831,12 @@ h2{font-size:14px;margin:16px 0 6px;color:#e11567}h2 small{color:#6b7280;font-we
 ul{margin:0;padding:0 0 0 18px}li{margin:2px 0}a{color:#15151b}
 .via{position:sticky;bottom:0;background:#fff;border-top:1px solid #ececec;padding:8px 16px;font-size:12px;display:flex;align-items:center;gap:8px}
 .via img{height:18px;width:auto}.via a{color:#e11567;font-weight:700;text-decoration:none}
+.carte{height:340px;border:1px solid #ececec;border-radius:12px;background:#f6f6f8;overflow:hidden;margin:0 0 6px}.carte p{padding:16px}
 </style></head><body>
-<div class="w"><h1>${c.n} association${c.n > 1 ? "s" : ""} ${esc(aCommune(c.display))}</h1><p>Source : Répertoire National des Associations, enrichi par CarteAsso.</p>${sections}</div>
+<div class="w"><h1>${c.n} association${c.n > 1 ? "s" : ""} ${esc(aCommune(c.display))}</h1><p>Source : Répertoire National des Associations, enrichi par CarteAsso.</p>
+<div id="carte-commune" class="carte" data-cible="_blank" data-points="/api/seo/points/${c.deptSlug}/${c.slug}"${c.lat != null && c.lon != null ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ""} role="region" aria-label="Carte des associations ${esc(deCommune(c.display))}"><p>La carte s'affiche ici.</p></div>
+${sections}</div>
+<script defer src="/carte-commune.js?v=2"></script>
 <div class="via"><img src="/favicon.svg" alt="" width="18" height="18"><a href="${page}" target="_blank" rel="noopener">Voir la carte des associations ${esc(deCommune(c.display))} sur CarteAsso</a></div>
 </body></html>`;
   }
@@ -872,36 +883,36 @@ ul{margin:0;padding:0 0 0 18px}li{margin:2px 0}a{color:#15151b}
       resultats = trouvees.length
         ? trouvees.map((c) => {
           const dep = SEO_DEPARTEMENTS[c.dept];
-          const iframe = `<iframe src="${BASE}/embed/${c.deptSlug}/${c.slug}" title="Associations ${esc(deCommune(c.display))} — CarteAsso" width="100%" height="520" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
+          const iframe = `<iframe src="${BASE}/embed/${c.deptSlug}/${c.slug}" title="Associations ${esc(deCommune(c.display))} — CarteAsso" width="100%" height="760" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
           return `<div class="box">
 <h2>${esc(c.display)} <span style="color:var(--muted);font-weight:500">(${esc(c.cp ?? dep.nom)}, ${esc(dep.nom)})</span></h2>
-<p class="lead" style="margin-bottom:10px">${c.n.toLocaleString("fr-FR")} association${c.n > 1 ? "s" : ""}. <a href="/embed/${c.deptSlug}/${c.slug}" target="_blank" rel="noopener">Aperçu de la liste</a> · <a href="/${c.deptSlug}/${c.slug}">Page de la commune sur CarteAsso</a></p>
+<p class="lead" style="margin-bottom:10px">${c.n.toLocaleString("fr-FR")} association${c.n > 1 ? "s" : ""}. <a href="/embed/${c.deptSlug}/${c.slug}" target="_blank" rel="noopener">Aperçu de la carte et de la liste</a> · <a href="/${c.deptSlug}/${c.slug}">Page de la commune sur CarteAsso</a></p>
 <textarea class="code" rows="3" readonly aria-label="Code à copier pour ${esc(c.display)}">${esc(iframe)}</textarea>
 </div>`;
         }).join("\n")
         : `<p class="lead">Aucune commune trouvée pour « ${esc(q)} ». Essayez le code postal, ou le nom sans « Saint- » abrégé.</p>`;
     }
     const body = `
-<h1>Mairies : affichez les associations de votre commune sur votre site</h1>
-<p class="lead">CarteAsso propose <strong>gratuitement</strong> la liste à jour des associations de chaque commune de France, à intégrer en un copier-coller sur le site de la mairie, de l'office de tourisme ou de la communauté de communes. Sans inscription, sans publicité, sans cookie.</p>
+<h1>Mairies : affichez la carte des associations de votre commune sur votre site</h1>
+<p class="lead">CarteAsso propose <strong>gratuitement</strong> la carte interactive et la liste à jour des associations de chaque commune de France, à intégrer en un copier-coller sur le site de la mairie, de l'office de tourisme ou de la communauté de communes. Sans inscription, sans publicité, sans cookie.</p>
 <form method="get" action="/mairies" class="box" style="margin-top:0">
   <p style="margin:0 0 10px"><label>Votre commune ou son code postal <input name="commune" value="${esc(q)}" placeholder="Challans, 85300…" style="width:100%;padding:9px;border:1px solid #ddd;border-radius:10px"></label></p>
   <button class="cta" style="border:0;cursor:pointer">Trouver ma commune</button>
 </form>
 ${resultats}
 <h2>Comment ça marche ?</h2>
-<p class="lead">Copiez le code de votre commune et collez-le dans une page de votre site (bloc « HTML personnalisé », « code embarqué » ou « iframe » selon votre outil : WordPress, Wix, Jimdo, Campagnol, etc.). La liste se met à jour toute seule : nouvelles associations, sites et réseaux sociaux vérifiés.</p>
+<p class="lead">Copiez le code de votre commune et collez-le dans une page de votre site (bloc « HTML personnalisé », « code embarqué » ou « iframe » selon votre outil : WordPress, Wix, Jimdo, Campagnol, etc.). Vos visiteurs voient la carte de la commune, cliquent sur un point pour découvrir une association, puis parcourent la liste par domaine. Tout se met à jour tout seul : nouvelles associations, sites et réseaux sociaux vérifiés.</p>
 <h2>D'où viennent les données ?</h2>
 <p class="lead">Du Répertoire National des Associations (RNA), publié par l'État sur data.gouv.fr, complété par CarteAsso : domaine d'activité, site internet et réseaux sociaux, vérifiés un par un. Une association veut corriger sa fiche ? Elle le fait depuis la <a href="/">carte</a>, avec le formulaire de contact.</p>
 <h2>Et pour les associations ?</h2>
 <p class="lead">Elles peuvent poser le <a href="/badge">badge « Référencée sur CarteAsso »</a> sur leur site. Vous pouvez aussi partager le lien de la page de votre commune dans le bulletin municipal ou sur les réseaux sociaux.</p>`;
     return this.doc({
-      title: "Mairies : la liste des associations de votre commune sur votre site — CarteAsso",
-      desc: "Intégrez gratuitement sur le site de la mairie la liste à jour des associations de votre commune : un copier-coller, sans inscription ni publicité.",
+      title: "Mairies : la carte des associations de votre commune sur votre site — CarteAsso",
+      desc: "Intégrez gratuitement sur le site de la mairie la carte et la liste à jour des associations de votre commune : un copier-coller, sans inscription ni publicité.",
       canonical: `${BASE}/mairies`, body,
       // Une page par recherche n'a pas à être indexée ; la page vide, si.
       robots: q ? "noindex, follow" : undefined,
-      share: this.shareBar(`${BASE}/mairies`, "Mairies : affichez gratuitement les associations de votre commune sur votre site"),
+      share: this.shareBar(`${BASE}/mairies`, "Mairies : affichez gratuitement la carte des associations de votre commune sur votre site"),
     });
   }
 

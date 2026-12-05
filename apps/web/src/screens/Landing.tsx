@@ -199,9 +199,10 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
             {onPortal && (
               <button className="btn btn-sm" style={navLink} onClick={onPortal}>← Territoires</button>
             )}
-            <a className="btn btn-sm" style={navLink} href="#carte">Choisir un territoire</a>
+            <a className="btn btn-sm" style={navLink} href="#choisir">Choisir un territoire</a>
             <button className="btn btn-sm" style={navLink} onClick={() => setModal("recenser")}>Référencer mon asso</button>
             <a className="btn btn-sm" style={navLink} href="#stats">Les données</a>
+            <a className="btn btn-sm" style={navLink} href="/mairies">Mairies</a>
             <a className="btn btn-sm" style={navLink} href="#quarantaine">Trier les liens</a>
             <a className="btn btn-accent btn-sm" href="#dons" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <Icon name="heart" size={14} stroke={2.4} /> Soutenir
@@ -231,11 +232,13 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
                       onClick={() => { setMenuOpen(false); onPortal(); }}>← Territoires</button>
                   )}
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
-                    href="#carte" onClick={() => setMenuOpen(false)}>Choisir un territoire</a>
+                    href="#choisir" onClick={() => setMenuOpen(false)}>Choisir un territoire</a>
                   <button className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
                     onClick={() => { setMenuOpen(false); setModal("recenser"); }}>Référencer mon asso</button>
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
                     href="#stats" onClick={() => setMenuOpen(false)}>Les données</a>
+                  <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
+                    href="/mairies">Mairies : la carte sur votre site</a>
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
                     href="#quarantaine" onClick={() => setMenuOpen(false)}>Trier les liens</a>
                   <a className="btn btn-accent btn-sm" href="#dons" onClick={() => setMenuOpen(false)}
@@ -310,7 +313,10 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
           {/* Sélecteur de territoire (carte SVG) : affichée TOUT DE SUITE (les tracés sont
               dans le code), sans attendre l'API. Les couleurs « en cours / terminé »
               s'appliquent dès que l'avancement (progress) arrive. */}
-          <div id="carte" style={{ width: "100%", maxWidth: 600, position: "relative", zIndex: 50, opacity: 0, animation: "cmSlideUp .4s cubic-bezier(.22,1,.36,1) forwards" }}>
+          {/* Ancre « #choisir », PAS « #carte » : « #carte » est l'adresse de l'écran carte
+              (App.tsx). Le lien « Choisir un territoire » ouvrait donc une carte sans
+              département, vide (corrigé le 05/12/2026). */}
+          <div id="choisir" style={{ width: "100%", maxWidth: 600, position: "relative", zIndex: 50, opacity: 0, animation: "cmSlideUp .4s cubic-bezier(.22,1,.36,1) forwards" }}>
             <DepartmentMap onSelect={onSelect} activeCode={progress?.territoryCode} doneCodes={progress?.done} />
           </div>
         </div>
@@ -362,7 +368,7 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
             qu'il s'agisse d'un club de foot de village, d'une amicale de quartier ou d'une association
             de sauvegarde du patrimoine local.
           </p>
-          <a className="btn btn-accent btn-md" href="#carte">
+          <a className="btn btn-accent btn-md" href="#choisir">
             Choisir un territoire →
           </a>
         </div>
@@ -713,6 +719,9 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
         </a>
         <a href="/badge" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
           Badge pour votre asso
+        </a>
+        <a href="/mairies" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
+          Mairies : la carte de votre commune sur votre site
         </a>
         {/* Pages juridiques obligatoires, rendues par l'API (comme /chiffres). */}
         <a href="/mentions-legales" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>

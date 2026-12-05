@@ -32,9 +32,10 @@ export function App() {
       const s = screenFromHash();
       if (s === "quarantaine") {
         setScreen("quarantaine");
-      } else if (window.location.hash === "#carte") {
+      } else if (window.location.hash === "#carte" && e.state?.dept) {
+        // Sans département, l'écran carte serait vide : on reste sur l'accueil.
         setScreen("map");
-        if (e.state && e.state.dept) setDept(e.state.dept);
+        setDept(e.state.dept);
       } else {
         setScreen("landing");
       }

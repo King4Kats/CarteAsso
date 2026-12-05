@@ -15,6 +15,10 @@
   var bloc = document.getElementById("carte-commune");
   if (!bloc) return;
   var LEAFLET = "/vendor/leaflet-1.9.4/";
+  // Dans l'iframe des mairies (data-cible="_blank"), les fiches s'ouvrent sur CarteAsso
+  // dans un nouvel onglet, au lieu de remplacer la carte dans le cadre de leur site.
+  var CIBLE = bloc.getAttribute("data-cible");
+  var ORIGINE = CIBLE ? "https://carteasso.fr" : "";
   // Couleurs des domaines (les mêmes que la carte interactive, packages/shared/src/categories.ts).
   var COULEUR = { eco: "#00d68f", cult: "#ff2d78", sport: "#ffc300", social: "#2b59ff", soli: "#ff5c35", edu: "#7b3ff2", patri: "#B07A1C" };
   var DOMAINE = { eco: "Écologie", cult: "Culture", sport: "Sport", social: "Vie locale", soli: "Solidarité", edu: "Éducation", patri: "Patrimoine" };
@@ -56,7 +60,8 @@
       var ligne = document.createElement("div");
       ligne.style.margin = "2px 0";
       var a = document.createElement("a");
-      a.href = "/association/" + p[2];
+      a.href = ORIGINE + "/association/" + p[2];
+      if (CIBLE) { a.target = CIBLE; a.rel = "noopener"; }
       a.textContent = p[3];
       a.style.fontWeight = "600";
       ligne.appendChild(a);
