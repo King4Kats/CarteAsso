@@ -720,10 +720,10 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
           Les associations en chiffres
         </a>
         <a href="/badge" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
-          Vous êtes une association ? Le badge
+          Vous êtes une association ?
         </a>
         <a href="/mairies" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
-          Vous êtes une mairie ? La carte sur votre site
+          Vous êtes une mairie ?
         </a>
         {/* Pages juridiques obligatoires, rendues par l'API (comme /chiffres). */}
         <a href="/mentions-legales" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
