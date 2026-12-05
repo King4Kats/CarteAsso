@@ -139,10 +139,14 @@ export function DepartmentMap(
         {STATE_ORDER.map((s) => (
           <span key={s} style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 700, color: "var(--ink-2)" }}>
             <span style={{ width: 12, height: 12, borderRadius: 4, background: STATE_COLOR[s] }} />
-            {STATE_LABEL[s]}
+            {STATE_LABEL[s]}*
           </span>
         ))}
       </div>
+      {/* « Scrap » ne parle pas à tout le monde : on dit ce que c'est. */}
+      <p style={{ textAlign: "center", fontSize: 12, color: "var(--muted)", margin: "8px auto 0", maxWidth: 560 }}>
+        * Scrap : recherche automatique des liens de chaque association (site web, Facebook, Instagram, HelloAsso), vérifiés ensuite un par un.
+      </p>
     </div>
   );
 }

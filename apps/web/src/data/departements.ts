@@ -107,7 +107,7 @@ export const STATE_COLOR: Record<ScrapState, string> = {
 export const STATE_LABEL: Record<ScrapState, string> = {
   fait: "Scrap effectué",
   en_cours: "En cours de scrap",
-  non_scrape: "Non scrapé · infos RNA",
+  non_scrape: "Non scrapé · infos RNA uniquement",
 };
 /** Ordre d'affichage de la légende. */
 export const STATE_ORDER: ScrapState[] = ["en_cours", "non_scrape", "fait"];
