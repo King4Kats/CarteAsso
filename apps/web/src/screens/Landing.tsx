@@ -684,6 +684,18 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
         display: "flex", alignItems: "center", justifyContent: "space-between",
         flexWrap: "wrap", gap: 12,
       }}>
+        {/* Soutiens, comme sur le flyer (ajouté le 05/12/2026). */}
+        <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 10, paddingBottom: 20, marginBottom: 8, borderBottom: "1px solid var(--hairline)" }}>
+          <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: "0.12em", color: "var(--muted)" }}>SOUTENU PAR</span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 36, flexWrap: "wrap" }}>
+            <a href="https://temonia.fr" target="_blank" rel="noopener noreferrer" title="Témonia — Faire vivre le patrimoine immatériel">
+              <img src="/soutiens/temonia.svg?v=1" alt="Témonia" width={150} height={57} style={{ display: "block", height: 57, width: "auto" }} />
+            </a>
+            <a href="https://www.fetes-de-france.fr" target="_blank" rel="noopener noreferrer" title="FCF France — Festivals, Carnavals et Fêtes de France">
+              <img src="/soutiens/fcf-france.png?v=1" alt="FCF France — Festivals, Carnavals et Fêtes de France" width={72} height={66} style={{ display: "block", height: 66, width: "auto" }} />
+            </a>
+          </div>
+        </div>
         <Logo size={26} />
         <p style={{ fontSize: 13, color: "var(--muted)", margin: 0 }}>
           Projet bénévole · Toute la France · Code ouvert
