@@ -6,6 +6,7 @@
  * L'enregistrement est "idempotent" : relancer l'import ne crée pas de doublons
  * (chaque association est repérée par son rna_id).
  */
+import { pointValide } from "./coordonnees";
 import * as fs from "node:fs";
 import * as zlib from "node:zlib";
 import { parse } from "csv-parse";
@@ -167,11 +168,9 @@ async function geocodeBatch(
       skip_empty_lines: true,
     }) as Array<Record<string, string>>;
     for (const rec of recs) {
-      const lat = Number(rec.latitude);
-      const lng = Number(rec.longitude);
-      if (Number.isFinite(lat) && Number.isFinite(lng)) {
-        out.set(Number(rec.seq), { lng, lat });
-      }
+      // Adresse non trouvée = colonnes vides : surtout pas Number("") (= 0, point (0,0)).
+      const p = pointValide(rec.latitude, rec.longitude);
+      if (p) out.set(Number(rec.seq), p);
     }
   } catch {
     /* BAN indisponible : on renvoie ce qu'on a (rien). */
@@ -305,7 +304,7 @@ export async function importRna(opts: ImportOptions): Promise<ImportReport> {
     // Coordonnées : colonnes lat/lng si présentes (échantillon hors-ligne), sinon géocodage.
     const rawLng = pick(row, "lng", "longitude");
     const rawLat = pick(row, "lat", "latitude");
-    const hasInline = !!rawLng && !!rawLat;
+    const inline = pointValide(rawLat, rawLng);
 
     // On range la ligne nettoyée dans le lot courant (mappée vers notre format interne).
     batch.push({
@@ -323,8 +322,8 @@ export async function importRna(opts: ImportOptions): Promise<ImportReport> {
       department: dept,
       region: regionFromDepartment(dept),
       tags: [pick(row, "nature"), pick(row, "groupement")].filter(Boolean),
-      lng: hasInline ? Number(rawLng) : null,
-      lat: hasInline ? Number(rawLat) : null,
+      lng: inline ? inline.lng : null,
+      lat: inline ? inline.lat : null,
     });
 
     // Dès que le lot est plein, on le traite puis on repart sur un lot vide.

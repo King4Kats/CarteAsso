@@ -12,6 +12,7 @@
  *
  * Lancement : pnpm --filter @carteasso/api regeocode:missing
  */
+import { pointValide } from "./coordonnees";
 import { parse as parseSync } from "csv-parse/sync";
 import { Pool } from "pg";
 import { getEnv } from "../../config/env";
@@ -70,11 +71,9 @@ async function geocodeCommunes(
       skip_empty_lines: true,
     }) as Array<Record<string, string>>;
     for (const rec of recs) {
-      const lat = Number(rec.latitude);
-      const lng = Number(rec.longitude);
-      if (Number.isFinite(lat) && Number.isFinite(lng)) {
-        out.set(Number(rec.seq), { lng, lat });
-      }
+      // Adresse non trouvée = colonnes vides : surtout pas Number("") (= 0, point (0,0)).
+      const p = pointValide(rec.latitude, rec.longitude);
+      if (p) out.set(Number(rec.seq), p);
     }
   } catch {
     /* BAN indisponible : lot ignoré, on avancera quand même grâce au curseur. */
