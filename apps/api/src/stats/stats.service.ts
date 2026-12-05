@@ -326,7 +326,13 @@ const DEPT_ORDER: [string, string][] = [
   // Normandie
   ["14", "Calvados"], ["27", "Eure"], ["50", "Manche"], ["61", "Orne"], ["76", "Seine-Maritime"],
   // Île-de-France
-  ["75", "Paris"], ["77", "Seine-et-Marne"], ["78", "Yvelines"], ["91", "Essonne"],
+  ["75", "Paris"], ["77", "Seine-et-Marne"],
+  // 05/12/2026 : Hérault (oublié de l'Occitanie), la Bretagne puis l'outre-mer, avant la fin
+  // de l'Île-de-France. Outre-mer : les 5 DROM seulement, les seuls que connaît departements.py
+  // des scripts de recherche (pas encore 975, 986, 987, 988).
+  ["34", "Hérault"], ["35", "Ille-et-Vilaine"], ["22", "Côtes-d'Armor"], ["56", "Morbihan"], ["29", "Finistère"],
+  ["971", "Guadeloupe"], ["972", "Martinique"], ["973", "Guyane"], ["974", "La Réunion"], ["976", "Mayotte"],
+  ["78", "Yvelines"], ["91", "Essonne"],
   ["92", "Hauts-de-Seine"], ["93", "Seine-Saint-Denis"], ["94", "Val-de-Marne"], ["95", "Val-d'Oise"],
 ];
 // Seuil de tolérance des résidus : un département dont le reliquat de "fiches à faire"

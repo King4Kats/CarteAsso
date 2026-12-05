@@ -45,7 +45,12 @@ SQL = """SELECT EXISTS(
           AND NOT (COALESCE(social,'{}'::jsonb) ? 'helloasso')
           AND NOT (COALESCE(meta->'discovery'->'socialCandidates','[]'::jsonb) @> '[{"platform":"helloasso"}]'::jsonb))
     )
-  HAVING COUNT(*) > 50)"""
+  HAVING COUNT(*) > GREATEST(50, 0.01 * (
+    SELECT count(*) FROM associations WHERE department = %s)))"""
+# Seuil = 50 fiches OU 1 % du departement si c'est plus (05/12/2026, meme regle que le
+# site, RESIDU_TOLERE_PART de stats.service.ts). Avec 50 fixes, un gros departement fini
+# mais garde de quelques fiches bloquees (Loire-Atlantique : 67 sur 37 261) retenait le
+# runner a chaque redemarrage, puisque la recherche repart du debut de la liste.
 
 
 def main() -> int:
@@ -58,7 +63,7 @@ def main() -> int:
     with psycopg.connect(DSN, connect_timeout=CONNECT_TIMEOUT) as conn:
         conn.execute(f"SET statement_timeout = {STATEMENT_TIMEOUT_MS}")
         for dept in targets[start:]:
-            if conn.execute(SQL, (dept,)).fetchone()[0]:
+            if conn.execute(SQL, (dept, dept)).fetchone()[0]:
                 print(dept)
                 return 0
     print(targets[-1])
