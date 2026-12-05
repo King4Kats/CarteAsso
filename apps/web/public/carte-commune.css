@@ -1,0 +1,51 @@
+/*
+ * Carte des pages communes et de l'iframe des mairies (carte-commune.js).
+ * Même apparence que la carte interactive (apps/web/src/styles.css, section Leaflet) :
+ * fond OpenStreetMap grisé, épingles « confetti », paquets colorés, bulles arrondies.
+ * Fichier à part (pas de <style> injecté) : les pages gardent une CSP stricte.
+ */
+#carte-commune .leaflet-container,
+#carte-commune.leaflet-container { background: #f4f4f1; font-family: inherit; }
+#carte-commune .leaflet-tile-pane { filter: saturate(0%) brightness(118%) contrast(88%); }
+#carte-commune .leaflet-control-attribution { font-size: 10px; }
+
+.cc-pin { width: 100%; height: 100%; display: grid; place-items: center; cursor: pointer; }
+.cc-pin .cc-dot {
+  width: 20px; height: 20px; border-radius: 50%;
+  background: var(--cat); border: 3px solid #fff; box-sizing: border-box;
+  box-shadow: 0 2px 6px rgba(20,20,27,.28), 0 0 0 1px rgba(20,20,27,.08);
+  transition: transform .18s cubic-bezier(.34,1.7,.5,1);
+}
+.cc-pin:hover .cc-dot { transform: scale(1.4); }
+
+.cc-paquet {
+  display: grid; place-items: center; box-sizing: border-box;
+  border-radius: 50%; background: var(--cat); color: #fff;
+  font-weight: 800; letter-spacing: -.03em; border: 3px solid #fff;
+  box-shadow: 0 2px 6px rgba(20,20,27,.28), 0 0 0 1px rgba(20,20,27,.08);
+  transition: transform .18s cubic-bezier(.34,1.7,.5,1); cursor: pointer;
+}
+.cc-paquet:hover { transform: scale(1.12); }
+
+.leaflet-popup.cc-bulle .leaflet-popup-content-wrapper {
+  border-radius: 16px; padding: 0; border: 1px solid #ececec;
+  box-shadow: 0 8px 32px rgba(20,20,27,.14), 0 2px 8px rgba(20,20,27,.08);
+}
+.leaflet-popup.cc-bulle .leaflet-popup-content { margin: 0; width: 224px !important; }
+.leaflet-popup.cc-bulle .leaflet-popup-tip { box-shadow: none; }
+.leaflet-popup.cc-bulle a.leaflet-popup-close-button { display: none; }
+.cc-bulle-in {
+  padding: 14px 15px 13px; border-top: 3px solid var(--cat);
+  border-radius: 0 0 16px 16px; line-height: 1.3;
+}
+.cc-bulle-in .cc-cat {
+  font-size: 10px; font-weight: 800; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--cat); margin-bottom: 5px;
+}
+.cc-bulle-in .cc-nom {
+  display: block; font-size: 14px; font-weight: 800; letter-spacing: -.025em;
+  color: #15151b; line-height: 1.2; margin-bottom: 5px; text-decoration: none;
+}
+.cc-bulle-in a.cc-nom { margin: 4px 0; }
+.cc-bulle-in a.cc-nom:hover { color: var(--cat); text-decoration: underline; }
+.cc-bulle-in .cc-ville { font-size: 11.5px; font-weight: 600; color: #6b7280; }

@@ -15,21 +15,25 @@ import { Icon } from "./Icon";
 
 type Mode = "recenser" | "deferencer";
 
+export const CORRIGER = "Corriger une erreur dans la fiche";
 const REASONS = [
   // Droit d'opposition (RGPD) : l'association ne veut pas figurer sur la carte.
   "Nous ne souhaitons pas apparaître",
   "Association fermée / dissoute",
-  "Erreur dans les données",
+  // Demande de correction (05/12/2026) : la page /badge et le lien #corriger y mènent.
+  CORRIGER,
   "Doublon",
   "Autre",
 ];
 
 interface Props {
   mode: Mode;
+  /** Raison cochée d'avance dans l'onglet « Déréférencer » (ex. CORRIGER). */
+  raison?: string;
   onClose: () => void;
 }
 
-export function ContactModal({ mode: initialMode, onClose }: Props) {
+export function ContactModal({ mode: initialMode, raison, onClose }: Props) {
   // mode = onglet actif ("recenser" ou "deferencer").
   const [mode, setMode] = useState<Mode>(initialMode);
   // status = état d'avancement de l'envoi : rien / en cours / réussi / erreur.
@@ -46,7 +50,7 @@ export function ContactModal({ mode: initialMode, onClose }: Props) {
 
   // Champs deferencer
   const [dName, setDName]     = useState("");
-  const [reason, setReason]   = useState(REASONS[0]);
+  const [reason, setReason]   = useState(raison && REASONS.includes(raison) ? raison : REASONS[0]);
   const [dMsg, setDMsg]       = useState("");
   const [dEmail, setDEmail]   = useState("");
 

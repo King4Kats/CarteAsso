@@ -16,7 +16,7 @@ import { Icon } from "../components/Icon";
 import { STRIPE_DON_URL } from "../lib/config";
 import { useIsMobile } from "../lib/useIsMobile";
 import { ConfettiField } from "../components/ConfettiField";
-import { ContactModal } from "../components/ContactModal";
+import { ContactModal, CORRIGER } from "../components/ContactModal";
 import { TerritoryModal } from "../components/TerritoryModal";
 import { REGION_COLOR, COVERED_CODES, type DeptMeta } from "../data/departements";
 
@@ -117,7 +117,21 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
   const [q, setQ] = useState("");
   const isMobile = useIsMobile();              // true sur téléphone -> menu burger
   const [menuOpen, setMenuOpen] = useState(false); // burger ouvert/fermé
-  const [modal, setModal] = useState<"recenser" | "deferencer" | null>(null);
+  // Les pages produites par l'API (/badge, /donnees…) ouvrent la fenêtre par un lien :
+  // carteasso.fr/#referencer, /#dereferencer, ou /#corriger (déréférencer, raison
+  // « corriger une erreur » cochée d'avance).
+  const [modal, setModal] = useState<"recenser" | "deferencer" | null>(() => {
+    const h = typeof window !== "undefined" ? window.location.hash : "";
+    return h === "#referencer" ? "recenser" : h === "#dereferencer" || h === "#corriger" ? "deferencer" : null;
+  });
+  const [raisonModal, setRaisonModal] = useState<string | undefined>(() => typeof window !== "undefined" && window.location.hash === "#corriger" ? CORRIGER : undefined);
+  const fermerModal = () => {
+    setModal(null);
+    setRaisonModal(undefined);
+    // L'ancre a servi : on la retire, sinon un rechargement rouvrirait la fenêtre.
+    if (["#referencer", "#dereferencer", "#corriger"].includes(window.location.hash))
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+  };
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [dataStats, setDataStats] = useState<Record<string, { n: number; pct: number }> & { total?: number } | null>(null);
@@ -540,7 +554,7 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
 
       {/* Fenêtre de contact (référencer ou déréférencer une asso), affichée
           seulement quand `modal` contient un mode. */}
-      {modal && <ContactModal mode={modal} onClose={() => setModal(null)} />}
+      {modal && <ContactModal mode={modal} raison={raisonModal} onClose={fermerModal} />}
 
       {/* ── Section Données ouvertes ── */}
       <section id="stats" style={{ position: "relative", overflow: "hidden", padding: "96px clamp(24px, 8vw, 120px)" }}>

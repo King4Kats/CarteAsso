@@ -331,7 +331,7 @@ export class SeoService implements OnModuleInit {
 
   /** Points de la carte d'une page commune : [lat, lon, id, nom, catégorie], 4 000 au plus.
    *  `cat` : seulement un thème (carte d'une page « thème × commune »). */
-  async pointsCommune(deptSlug: string, slug: string, cat?: string): Promise<{ points: [number, number, string, string, string][] } | null> {
+  async pointsCommune(deptSlug: string, slug: string, cat?: string): Promise<{ points: [number, number, string, string, string, number][] } | null> {
     const c = await this.communeParSlug(deptSlug, slug);
     if (!c) return null;
     const theme = cat && CAT_SLUG[cat] ? cat : null;
@@ -360,9 +360,10 @@ export class SeoService implements OnModuleInit {
     // point qui les liste, au lieu d'un nuage de points sans signification (05/12/2026).
     const centre = c.lat != null && c.lon != null ? [Math.round(c.lat * 1e5) / 1e5, Math.round(c.lon * 1e5) / 1e5] : null;
     const data = {
-      points: r.rows.map((a): [number, number, string, string, string] => {
+      points: r.rows.map((a): [number, number, string, string, string, number] => {
         const [la, lo] = a.approx && centre ? centre : [Math.round(a.lat * 1e5) / 1e5, Math.round(a.lng * 1e5) / 1e5];
-        return [la, lo, a.id, nomLisible(a.name), a.category_id];
+        // 6e valeur : 1 = sans adresse précise (la bulle le dit, comme sur la carte interactive).
+        return [la, lo, a.id, nomLisible(a.name), a.category_id, a.approx ? 1 : 0];
       }),
     };
     // Cache borné : 300 communes au plus (les plus récentes), 30 minutes chacune.
@@ -370,7 +371,7 @@ export class SeoService implements OnModuleInit {
     this.cachePoints.set(cle, { at: Date.now(), data });
     return data;
   }
-  private cachePoints = new Map<string, { at: number; data: { points: [number, number, string, string, string][] } }>();
+  private cachePoints = new Map<string, { at: number; data: { points: [number, number, string, string, string, number][] } }>();
 
   /** Identité de l'éditeur (schema.org) : répétée sur chaque page pour que Google
    *  et les moteurs IA rattachent toutes les pages à la même entité « CarteAsso »
@@ -662,7 +663,7 @@ ${o.body}
     // Carte : un bloc vide que /carte-commune.js remplit quand il devient visible (Leaflet
     // et les points ne sont chargés qu'à ce moment : la page reste légère pour Google).
     const carte = `<h2>Carte des associations ${esc(deCommune(c.display))}</h2>
-<div id="carte-commune" class="carte" data-points="/api/seo/points/${c.deptSlug}/${c.slug}"${c.lat != null && c.lon != null ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ""} role="region" aria-label="Carte des associations ${esc(deCommune(c.display))}"><p class="lead">La carte des associations ${esc(deCommune(c.display))} s'affiche ici. Sans JavaScript, ouvrez la <a href="/">carte interactive</a>.</p></div>
+<div id="carte-commune" class="carte" data-ville="${esc(c.display)}" data-points="/api/seo/points/${c.deptSlug}/${c.slug}"${c.lat != null && c.lon != null ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ""} role="region" aria-label="Carte des associations ${esc(deCommune(c.display))}"><p class="lead">La carte des associations ${esc(deCommune(c.display))} s'affiche ici. Sans JavaScript, ouvrez la <a href="/">carte interactive</a>.</p></div>
 <p class="lead" style="font-size:13px;margin-top:6px">Un point = une association, à l'adresse déclarée au RNA. Couleur = domaine. <a href="/">Ouvrir la carte interactive de CarteAsso →</a></p>`;
     // Pages thème × commune existantes, en tête de page : « Associations sportives (52) ».
     const themesPages = this.themesAvecPage(c).map((id) =>
@@ -682,7 +683,7 @@ ${this.integrerBox(c.deptSlug, c.slug, c.display)}
 ${voisines ? `<h2>${voisinesTitre}</h2>\n<div class="deps">${voisines}</div>` : ""}`;
     const share = this.shareBar(url, `Les ${c.n} associations ${deCommune(c.display)}, sur une carte :`);
     const head = `<style>.carte{height:420px;border:1px solid var(--line);border-radius:12px;background:var(--soft);overflow:hidden}.carte p{padding:16px}@media(max-width:600px){.carte{height:320px}}</style>
-<script defer src="/carte-commune.js?v=2"></script>
+<script defer src="/carte-commune.js?v=3"></script>
 `;
     return this.doc({ title, desc, canonical: url, jsonld, body, share, head, og: `${BASE}/og/${c.deptSlug}/${c.slug}.png` });
   }
@@ -759,7 +760,7 @@ ${voisines ? `<h2>${voisinesTitre}</h2>\n<div class="deps">${voisines}</div>` : 
         mainEntity: faq.map(([q, r]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: r } })) },
     ]);
     const carte = `<h2>Carte des ${esc(phrase)} ${esc(deCommune(c.display))}</h2>
-<div id="carte-commune" class="carte" data-points="/api/seo/points/${c.deptSlug}/${c.slug}?cat=${catId}"${c.lat != null && c.lon != null ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ""} role="region" aria-label="Carte des ${esc(phrase)} ${esc(deCommune(c.display))}"><p class="lead">La carte s'affiche ici. Sans JavaScript, ouvrez la <a href="/">carte interactive</a>.</p></div>`;
+<div id="carte-commune" class="carte" data-ville="${esc(c.display)}" data-points="/api/seo/points/${c.deptSlug}/${c.slug}?cat=${catId}"${c.lat != null && c.lon != null ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ""} role="region" aria-label="Carte des ${esc(phrase)} ${esc(deCommune(c.display))}"><p class="lead">La carte s'affiche ici. Sans JavaScript, ouvrez la <a href="/">carte interactive</a>.</p></div>`;
     const body = `
 ${arianeHtml}
 <h1>${esc(maj(phrase))} ${esc(aCommune(c.display))}</h1>
@@ -774,7 +775,7 @@ ${faqHtml}
 ${autresThemes ? `<h2>Autres associations ${esc(aCommune(c.display))}</h2>\n<div class="deps">${autresThemes}</div>` : ""}
 ${prochesLiens ? `<h2>${esc(maj(phrase))} près ${esc(deCommune(c.display))}</h2>\n<div class="deps">${prochesLiens}</div>` : ""}`;
     const head = `<style>.carte{height:380px;border:1px solid var(--line);border-radius:12px;background:var(--soft);overflow:hidden}.carte p{padding:16px}@media(max-width:600px){.carte{height:300px}}</style>
-<script defer src="/carte-commune.js?v=2"></script>
+<script defer src="/carte-commune.js?v=3"></script>
 `;
     return this.doc({ title: titre, desc, canonical: url, jsonld, body, head, og: `${BASE}/og/${c.deptSlug}/${c.slug}.png`,
       share: this.shareBar(url, `Les ${n} ${phrase} ${deCommune(c.display)}, sur une carte :`) });
@@ -834,9 +835,9 @@ ul{margin:0;padding:0 0 0 18px}li{margin:2px 0}a{color:#15151b}
 .carte{height:340px;border:1px solid #ececec;border-radius:12px;background:#f6f6f8;overflow:hidden;margin:0 0 6px}.carte p{padding:16px}
 </style></head><body>
 <div class="w"><h1>${c.n} association${c.n > 1 ? "s" : ""} ${esc(aCommune(c.display))}</h1><p>Source : Répertoire National des Associations, enrichi par CarteAsso.</p>
-<div id="carte-commune" class="carte" data-cible="_blank" data-points="/api/seo/points/${c.deptSlug}/${c.slug}"${c.lat != null && c.lon != null ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ""} role="region" aria-label="Carte des associations ${esc(deCommune(c.display))}"><p>La carte s'affiche ici.</p></div>
+<div id="carte-commune" class="carte" data-ville="${esc(c.display)}" data-cible="_blank" data-points="/api/seo/points/${c.deptSlug}/${c.slug}"${c.lat != null && c.lon != null ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ""} role="region" aria-label="Carte des associations ${esc(deCommune(c.display))}"><p>La carte s'affiche ici.</p></div>
 ${sections}</div>
-<script defer src="/carte-commune.js?v=2"></script>
+<script defer src="/carte-commune.js?v=3"></script>
 <div class="via"><img src="/favicon.svg" alt="" width="18" height="18"><a href="${page}" target="_blank" rel="noopener">Voir la carte des associations ${esc(deCommune(c.display))} sur CarteAsso</a></div>
 </body></html>`;
   }
@@ -903,7 +904,7 @@ ${resultats}
 <h2>Comment ça marche ?</h2>
 <p class="lead">Copiez le code de votre commune et collez-le dans une page de votre site (bloc « HTML personnalisé », « code embarqué » ou « iframe » selon votre outil : WordPress, Wix, Jimdo, Campagnol, etc.). Vos visiteurs voient la carte de la commune, cliquent sur un point pour découvrir une association, puis parcourent la liste par domaine. Tout se met à jour tout seul : nouvelles associations, sites et réseaux sociaux vérifiés.</p>
 <h2>D'où viennent les données ?</h2>
-<p class="lead">Du Répertoire National des Associations (RNA), publié par l'État sur data.gouv.fr, complété par CarteAsso : domaine d'activité, site internet et réseaux sociaux, vérifiés un par un. Une association veut corriger sa fiche ? Elle le fait depuis la <a href="/">carte</a>, avec le formulaire de contact.</p>
+<p class="lead">Du Répertoire National des Associations (RNA), publié par l'État sur data.gouv.fr, complété par CarteAsso : domaine d'activité, site internet et réseaux sociaux, vérifiés un par un. Une association veut corriger sa fiche ? Elle <a href="/#corriger">demande une correction</a>.</p>
 <h2>Et pour les associations ?</h2>
 <p class="lead">Elles peuvent poser le <a href="/badge">badge « Référencée sur CarteAsso »</a> sur leur site. Vous pouvez aussi partager le lien de la page de votre commune dans le bulletin municipal ou sur les réseaux sociaux.</p>`;
     return this.doc({
@@ -920,23 +921,24 @@ ${resultats}
   badgePage(): string {
     const badge = `<a href="${BASE}/" title="Retrouvez-nous sur CarteAsso, la carte des associations"><img src="${BASE}/badge.svg" alt="Association référencée sur CarteAsso" width="196" height="76"></a>`;
     const body = `
-<h1>Badge « Référencée sur CarteAsso »</h1>
+<h1>Vous êtes une association ?</h1>
+<div class="box">
+<h2>Référencer, corriger ou déréférencer votre association</h2>
+<p class="lead" style="margin:0">Votre association n'est pas sur la carte ? <a href="/#referencer">Référencez-la</a>. Une information est fausse (adresse, domaine, site, réseau social) ? <a href="/#corriger">Demandez une correction</a>. Vous ne voulez plus y figurer ? <a href="/#dereferencer">Déréférencez-la</a>.</p>
+</div>
+<h2>Le badge « Référencée sur CarteAsso »</h2>
 <p class="lead">Votre association est sur CarteAsso ? Montrez-le sur votre site, votre blog ou votre page HelloAsso. Le badge aide les habitants à vous trouver, et aide CarteAsso à faire connaître <strong>toutes</strong> les associations de France.</p>
 <p><img src="/badge.svg" alt="Association référencée sur CarteAsso" width="196" height="76"></p>
-<h2>Code à copier</h2>
+<h3>Code à copier</h3>
 <textarea class="code" rows="3" readonly aria-label="Code du badge">${esc(badge)}</textarea>
 <p class="lead" style="margin-top:12px">Préférez une image ? <a href="/badge.png">Télécharger le badge en PNG</a>.</p>
 <div class="box">
 <h2>Pour les mairies et les offices de tourisme</h2>
 <p class="lead" style="margin:0">La liste des associations de votre commune, toujours à jour, sur votre propre site : <a href="/mairies">trouver le code de ma commune</a>.</p>
-</div>
-<div class="box">
-<h2>Une erreur sur votre fiche ?</h2>
-<p class="lead" style="margin:0">Ouvrez la <a href="/">carte</a>, retrouvez votre association et utilisez le formulaire de contact pour la corriger, la compléter ou la retirer.</p>
 </div>`;
     return this.doc({
-      title: "Badge « Référencée sur CarteAsso » pour votre association",
-      desc: "Ajoutez gratuitement le badge CarteAsso au site de votre association, ou intégrez la liste des associations de votre commune sur le site de la mairie.",
+      title: "Vous êtes une association ? Référencement, correction et badge CarteAsso",
+      desc: "Référencez votre association sur CarteAsso, demandez une correction ou un déréférencement, et ajoutez gratuitement le badge CarteAsso à votre site.",
       canonical: `${BASE}/badge`, body,
       share: this.shareBar(`${BASE}/badge`, "Votre asso est sur CarteAsso ? Ajoutez le badge :"),
     });
