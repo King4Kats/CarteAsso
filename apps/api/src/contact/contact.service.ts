@@ -108,6 +108,24 @@ export class ContactService {
 
   // Même principe que recenser(), mais pour une demande de retrait
   // (déférencement) : on prévient l'admin avec la raison invoquée.
+  // Un visiteur signale qu'un lien affiché sur une fiche n'est pas le bon (bouton sous
+  // les liens de la fiche). Un mail à CHAQUE signalement : un seul suffit à montrer un
+  // problème ; le compteur dit combien de visiteurs l'ont vu pour ce même lien.
+  async lienSignale(data: {
+    id: string; name: string; city: string | null; plateforme: string; url: string; fois: number;
+  }): Promise<void> {
+    const fiche = `https://carteasso.fr/association/${data.id}`;
+    const ligne = (k: string, v: string) =>
+      `<tr><td style="padding: 10px 0; border-bottom: 1px solid #f3f4f6; width: 30%;"><b>${k}</b></td><td style="padding: 10px 0; border-bottom: 1px solid #f3f4f6;">${v}</td></tr>`;
+    const tableContent =
+      ligne("Association", `${esc(data.name)}${data.city ? ` · ${esc(data.city)}` : ""}`) +
+      ligne("Lien signalé", `${esc(data.plateforme)} : <a href="${esc(data.url)}" style="color: #3B82F6;">${esc(data.url)}</a>`) +
+      ligne("Signalements", `${data.fois} pour ce lien`) +
+      ligne("Fiche", `<a href="${fiche}" style="color: #3B82F6;">${fiche}</a>`);
+    const html = this.wrapHtml("Lien signalé comme incorrect", tableContent);
+    await this.send(`[CarteAsso] Lien signalé (${data.fois}) — ${data.plateforme} de ${data.name}`, html);
+  }
+
   async deferencer(data: {
     name: string; reason: string; message?: string; email?: string;
   }): Promise<void> {

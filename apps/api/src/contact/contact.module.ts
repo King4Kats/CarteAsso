@@ -8,5 +8,6 @@ import { Module } from "@nestjs/common";
 import { ContactController } from "./contact.controller";
 import { ContactService } from "./contact.service";
 
-@Module({ controllers: [ContactController], providers: [ContactService] })
+// Service exporté : les fiches l'utilisent pour prévenir d'un lien signalé (05/12/2026).
+@Module({ controllers: [ContactController], providers: [ContactService], exports: [ContactService] })
 export class ContactModule {}

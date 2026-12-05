@@ -4,10 +4,10 @@
  * réseaux sociaux, score de qualité de la fiche et agenda des événements à venir.
  * Ce fichier contient aussi plusieurs petits composants d'affichage réutilisés à l'intérieur.
  */
-import React from "react";
+import React, { useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Association } from "../lib/api";
-import { actionOf } from "../lib/api";
+import { actionOf, api } from "../lib/api";
 import { catById } from "../lib/categories";
 import { Icon, type IconName } from "./Icon";
 import { CatBadge } from "./CatBadge";
@@ -117,6 +117,44 @@ function EventCard({ ev, color }: { ev: EventItem; color: string }) {
 
 // Composant principal du panneau de détail.
 // `asso` vaut null quand aucune asso n'est sélectionnée (le panneau est alors caché/glissé hors écran).
+// « Un lien n'est pas le bon ? » : sous les liens de la fiche, le visiteur désigne le
+// lien faux ; l'administrateur reçoit un mail à chaque signalement (05/12/2026).
+function SignalerLien({ assoId, liens }: { assoId: string; liens: Array<[string, string]> }) {
+  const [ouvert, setOuvert] = useState(false);
+  const [etat, setEtat] = useState<Record<string, "envoi" | "ok" | "erreur">>({});
+  if (liens.length === 0) return null;
+  const petit: React.CSSProperties = { background: "none", border: 0, padding: 0, cursor: "pointer", fontFamily: "var(--font)", fontSize: 12.5, fontWeight: 600, color: "var(--muted)", textDecoration: "underline", textUnderlineOffset: 3 };
+  if (!ouvert) {
+    return <button type="button" style={{ ...petit, marginBottom: 24 }} onClick={() => setOuvert(true)}>Un lien n'est pas le bon ? Signalez-le</button>;
+  }
+  const envoyer = (k: string) => {
+    if (etat[k]) return;
+    setEtat((e) => ({ ...e, [k]: "envoi" }));
+    api.signalerLien(assoId, k)
+      .then(() => setEtat((e) => ({ ...e, [k]: "ok" })))
+      .catch(() => setEtat((e) => ({ ...e, [k]: "erreur" })));
+  };
+  const fini = Object.values(etat).some((v) => v === "ok");
+  return (
+    <div style={{ marginBottom: 24, padding: "12px 14px", borderRadius: 13, background: "var(--bg-soft)" }}>
+      <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink-2)", marginBottom: 10 }}>
+        {fini ? "Merci, c'est signalé : le lien sera vérifié." : "Quel lien n'est pas le bon ?"}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {liens.map(([k, label]) => {
+          const e = etat[k];
+          return (
+            <button key={k} type="button" onClick={() => envoyer(k)} disabled={!!e && e !== "erreur"}
+              style={{ height: 32, padding: "0 12px", borderRadius: "var(--radius-pill)", border: "1.5px solid var(--hairline)", background: e === "ok" ? "var(--ink)" : "var(--bg)", color: e === "ok" ? "#fff" : "var(--ink)", fontFamily: "var(--font)", fontWeight: 700, fontSize: 12.5, cursor: e && e !== "erreur" ? "default" : "pointer" }}>
+              {e === "ok" ? `✓ ${label}` : e === "envoi" ? "Envoi…" : e === "erreur" ? `${label} : réessayer` : label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function AssoSheet({ asso, onClose }: { asso: Association | null; onClose: () => void }) {
   const c = asso ? catById(asso.categoryId) : null; // couleur/libellé de la catégorie
   const website = asso?.social?.website ?? null;
@@ -266,6 +304,15 @@ export function AssoSheet({ asso, onClose }: { asso: Association | null; onClose
                   ))}
                 </div>
               )}
+              <SignalerLien
+                key={asso.id}
+                assoId={asso.id}
+                liens={[
+                  ...(website ? [["website", "Site web"] as [string, string]] : []),
+                  ...socialLinks.filter(([k]) => ["facebook", "instagram", "helloasso"].includes(k))
+                    .map(([k]) => [k, SOCIAL_META[k]!.label] as [string, string]),
+                ]}
+              />
 
               {/* Agenda à venir (événements OpenAgenda à proximité) */}
               {events.length > 0 && (

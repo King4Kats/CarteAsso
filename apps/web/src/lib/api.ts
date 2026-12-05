@@ -141,6 +141,13 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     }).then((r) => { if (!r.ok) throw new Error("recenser failed"); }),
+  // Signale qu'un lien affiché sur une fiche n'est pas le bon (mail à l'administrateur).
+  signalerLien: (id: string, plateforme: string): Promise<void> =>
+    fetch(`${BASE}/associations/${id}/signaler`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plateforme }),
+    }).then((r) => { if (!r.ok) throw new Error("signaler failed"); }),
   // Envoie une demande de retrait d'une association (formulaire "déréférencer").
   deferencer: (data: object): Promise<void> =>
     fetch(`${BASE}/contact/deferencer`, {

@@ -19,6 +19,9 @@ import { AdminGuard } from "../common/admin.guard";
 import { RateLimitGuard } from "../common/rate-limit.guard";
 import { TriageRateLimitGuard } from "../common/triage-rate-limit.guard";
 import { AssociationsService } from "./associations.service";
+import { z } from "zod";
+
+const SignalerBody = z.object({ plateforme: z.enum(["website", "facebook", "instagram", "helloasso"]) });
 
 @Controller("associations")
 export class AssociationsController {
@@ -100,6 +103,17 @@ export class AssociationsController {
     @Body(new ZodValidationPipe(CreateAssociationInput)) body: CreateAssociationInput,
   ): Promise<Association> {
     return this.service.create(body);
+  }
+
+  /** POST /api/associations/:id/signaler — un visiteur signale qu'un lien n'est pas le bon.
+   *  Public (pas de jeton), limité par IP comme les formulaires. */
+  @Post(":id/signaler")
+  @UseGuards(RateLimitGuard)
+  signaler(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body(new ZodValidationPipe(SignalerBody)) body: z.infer<typeof SignalerBody>,
+  ): Promise<{ fois: number }> {
+    return this.service.signalerLien(id, body.plateforme);
   }
 
   /** PATCH /api/associations/:id/category — change la catégorie d'une fiche (modération). */

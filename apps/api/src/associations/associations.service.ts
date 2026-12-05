@@ -21,6 +21,7 @@ import { DB, PG_POOL, type Db } from "../db/db.module";
 import { GeocoderService } from "../geo/geocoder.service";
 import { departmentFromPostalCode, regionFromDepartment } from "../geo/regions";
 import { SearchService, toSearchDoc } from "../search/search.service";
+import { ContactService } from "../contact/contact.service";
 
 /** Ligne brute renvoyée par PostgreSQL (type littéral → compatible Record). */
 type Row = {
@@ -116,6 +117,7 @@ export class AssociationsService implements OnModuleInit {
     @Inject(PG_POOL) private readonly pool: Pool,
     private readonly geocoder: GeocoderService,
     private readonly search: SearchService,
+    private readonly contact: ContactService,
   ) {}
   private readonly log = new Logger("AssociationsService");
 
@@ -316,6 +318,34 @@ export class AssociationsService implements OnModuleInit {
   }
 
   /** Change la catégorie d'une fiche, puis réindexe dans Meilisearch pour la recherche. */
+  /** Un visiteur signale qu'un lien affiché n'est pas le bon : compté dans
+   *  meta.signalements[plateforme] (remis à 1 si le lien a changé depuis), puis mail. */
+  async signalerLien(id: string, plateforme: "website" | "facebook" | "instagram" | "helloasso"): Promise<{ fois: number }> {
+    const r = await this.db.execute<{ name: string; city: string | null; url: string | null }>(sql`
+      SELECT name, city,
+             CASE WHEN ${plateforme} = 'website' THEN coalesce(website, social->>'website')
+                  ELSE social->>${plateforme} END AS url
+        FROM associations WHERE id = ${id}::uuid`);
+    const a = r.rows[0];
+    if (!a?.url) throw new NotFoundException("Lien introuvable sur cette fiche");
+    const maj = await this.db.execute<{ fois: number }>(sql`
+      UPDATE associations SET meta = jsonb_set(
+        coalesce(meta, '{}'::jsonb), '{signalements}',
+        coalesce(meta->'signalements', '{}'::jsonb) || jsonb_build_object(${plateforme}::text, jsonb_build_object(
+          'url', ${a.url}::text,
+          'fois', CASE WHEN meta->'signalements'->${plateforme}->>'url' = ${a.url}::text
+                       THEN coalesce((meta->'signalements'->${plateforme}->>'fois')::int, 0) + 1 ELSE 1 END,
+          'dernier', now())))
+      WHERE id = ${id}::uuid
+      RETURNING (meta->'signalements'->${plateforme}->>'fois')::int AS fois`);
+    const fois = maj.rows[0]?.fois ?? 1;
+    const nom = { website: "Site web", facebook: "Facebook", instagram: "Instagram", helloasso: "HelloAsso" }[plateforme];
+    // Le mail ne doit pas faire échouer le signalement (SMTP en panne : il reste enregistré).
+    this.contact.lienSignale({ id, name: a.name, city: a.city, plateforme: nom, url: a.url, fois })
+      .catch((e) => this.log.warn(`Mail « lien signalé » non envoyé : ${String(e)}`));
+    return { fois };
+  }
+
   async patchCategory(id: string, input: PatchCategoryInput): Promise<Association> {
     await this.db.execute(sql`
       UPDATE associations SET category_id = ${input.categoryId} WHERE id = ${id}
