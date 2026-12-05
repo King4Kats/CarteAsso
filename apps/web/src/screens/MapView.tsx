@@ -23,8 +23,12 @@ const CLUSTER_MAX_ZOOM = 16;
 // d'adresse précise) : au-delà du zoom de regroupement, elles s'empilaient et n'en
 // montraient qu'une (« 9 assos ici », puis un seul point au zoom suivant, vu le 05/12/2026).
 // On les écarte en cercle autour de leur position, comme le faisait leaflet.markercluster.
-// Au-delà de ce nombre, le cercle prendrait tout l'écran : on garde une pastille qui liste.
-const ECART_MAX = 60;
+// Au-delà de ECART_MAX, la spirale devient illisible (vu à La Roche-sur-Yon le 05/12/2026) :
+// une pastille liste les associations. Au-delà du zoom 16, un groupe s'écarte tout seul
+// jusqu'à ECART_AUTO ; plus gros, il reste une pastille qu'un clic ouvre.
+const ECART_MAX = 20;
+const ECART_AUTO = 8;
+const LISTE_MAX = 300;
 
 /** Positions (en pixels, autour de 0,0) des points écartés : un cercle jusqu'à 10 points,
  *  une spirale au-delà (même principe que le « spiderfy » de leaflet.markercluster). */
@@ -125,7 +129,7 @@ export function MapView({ initial, onHome, onPortal, dept }: {
   // Paquet indivisible ouvert en cercle par un clic, avec le zoom où il l'a été : refermé
   // si le zoom change ou au clic dans le vide, mais PAS quand on ouvre la fiche d'un de ses
   // points (la carte se recentre sans changer de zoom) : on peut les parcourir un par un.
-  const ecarteRef = useRef<{ id: number; zoom: number } | null>(null);
+  const ecarteRef = useRef<{ id: number | string; zoom: number } | null>(null);
   // Dernière zone dessinée (marge comprise) : un glissé qui y reste ne redessine rien.
   const dessineRef = useRef<{ bounds: L.LatLngBounds; zoom: number; index: unknown } | null>(null);
   const didFitRef = useRef(false);                                              // recentrage initial déjà fait ?
@@ -294,6 +298,24 @@ export function MapView({ initial, onHome, onPortal, dept }: {
      secondes sur ordinateur, 20 s et plus sur téléphone, carte vide pendant ce temps.
      Supercluster range les points dans un index en une fraction de seconde ; à chaque
      déplacement on ne dessine QUE les paquets et points visibles (quelques centaines). */
+  // Associations sans adresse précise : le serveur les pose au hasard à ~300 m du centre de
+  // leur commune, pour qu'elles ne s'empilent pas. Dans une grande ville, ça faisait un
+  // nuage de centaines de points illisible (La Roche-sur-Yon, 05/12/2026). On les ramène
+  // toutes au même point, la moyenne de leurs positions : une seule pastille par commune.
+  const centresApprox = useMemo(() => {
+    const somme = new Map<string, [number, number, number]>();
+    for (const p of points) {
+      if (!p.approx) continue;
+      const k = normCity(p.city ?? "") || "?";
+      const s = somme.get(k) ?? [0, 0, 0];
+      s[0] += p.lat; s[1] += p.lng; s[2] += 1;
+      somme.set(k, s);
+    }
+    return new Map([...somme].map(([k, [la, ln, n]]) => [k, [ln / n, la / n] as [number, number]]));
+  }, [points]);
+  const positionAffichee = useCallback((p: GeoPoint): [number, number] =>
+    (p.approx && centresApprox.get(normCity(p.city ?? "") || "?")) || [p.lng, p.lat], [centresApprox]);
+
   const index = useMemo(() => {
     const sc = new Supercluster<PinProps, CatCounts>({
       radius: 56,
@@ -305,11 +327,11 @@ export function MapView({ initial, onHome, onPortal, dept }: {
     });
     sc.load(filteredPoints.map((p) => ({
       type: "Feature" as const,
-      geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
+      geometry: { type: "Point" as const, coordinates: positionAffichee(p) },
       properties: { id: p.id, name: p.name, city: p.city ?? "", cat: p.categoryId, approx: !!p.approx },
     })));
     return sc;
-  }, [filteredPoints]);
+  }, [filteredPoints, positionAffichee]);
 
   // Dessine les paquets et les points visibles dans la vue actuelle.
   const render = useCallback((ev?: unknown) => {
@@ -360,7 +382,7 @@ export function MapView({ initial, onHome, onPortal, dept }: {
           if (z <= CLUSTER_MAX_ZOOM) { map.flyTo([lat, lng], z, { duration: 0.5 }); return; }
           // Associations au MÊME endroit : elles s'écartent en cercle, sur place.
           if (n <= ECART_MAX) { ecarteRef.current = { id, zoom }; render(); return; }
-          listerIci(lat, lng, n, (index.getLeaves(id, ECART_MAX) as { properties: PinProps }[]).map((l) => l.properties));
+          listerIci(lat, lng, n, (index.getLeaves(id, LISTE_MAX) as { properties: PinProps }[]).map((l) => l.properties));
         });
         layer.addLayer(m);
         continue;
@@ -378,21 +400,27 @@ export function MapView({ initial, onHome, onPortal, dept }: {
     for (const groupe of parPosition.values()) {
       if (groupe.length === 1) { layer.addLayer(epingle(groupe[0].lat, groupe[0].lng, groupe[0].props)); continue; }
       const { lat, lng } = groupe[0];
-      if (groupe.length > ECART_MAX) {
-        // Trop nombreuses pour un cercle lisible : pastille grise qui les liste.
-        const n = groupe.length;
-        const m = L.marker([lat, lng], {
-          icon: L.divIcon({
-            className: "",
-            html: `<div class="confetti-cluster" style="--cat:var(--ink-2);width:48px;height:48px;font-size:12.5px">${n}</div>`,
-            iconSize: [48, 48], iconAnchor: [24, 24],
-          }),
-        });
-        m.on("click", () => listerIci(lat, lng, n, groupe.slice(0, ECART_MAX).map((g) => g.props)));
-        layer.addLayer(m);
-        continue;
-      }
-      dessinerEcart(lat, lng, groupe.map((g) => g.props));
+      const n = groupe.length;
+      const cle = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+      if (n <= ECART_AUTO || ecarteRef.current?.id === cle) { dessinerEcart(lat, lng, groupe.map((g) => g.props)); continue; }
+      // Groupe plus gros : une pastille, comme un paquet ; un clic l'ouvre (ou la liste).
+      const parCat = new Map<string, number>();
+      for (const g of groupe) parCat.set(g.props.cat, (parCat.get(g.props.cat) ?? 0) + 1);
+      const dom = [...parCat].sort((a, b) => b[1] - a[1])[0][0];
+      const size = n < 100 ? 40 : n < 1000 ? 48 : 56;
+      const m = L.marker([lat, lng], {
+        icon: L.divIcon({
+          className: "",
+          html: `<div class="confetti-cluster" style="--cat:${catById(dom).color};width:${size}px;height:${size}px;font-size:${n < 100 ? 13 : 12.5}px">${n}</div>`,
+          iconSize: [size, size], iconAnchor: [size / 2, size / 2],
+        }),
+      });
+      m.on("click", (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        if (n <= ECART_MAX) { ecarteRef.current = { id: cle, zoom }; render(); return; }
+        listerIci(lat, lng, n, groupe.slice(0, LISTE_MAX).map((g) => g.props));
+      });
+      layer.addLayer(m);
     }
 
     // Cercle (spirale au-delà de 10) : chaque association reliée par un fil à leur position commune.
@@ -411,7 +439,9 @@ export function MapView({ initial, onHome, onPortal, dept }: {
 
     // Liste cliquable des associations d'un même endroit (quand elles sont trop nombreuses).
     function listerIci(lat: number, lng: number, n: number, items: PinProps[]) {
-      const html = `<div class="cm-pop-inner"><div class="pp-cat">${n} associations ici</div>` +
+      const approx = items.every((it) => it.approx);
+      const titre = approx ? `${n} associations sans adresse précise${items[0]?.city ? ` · ${esc(items[0].city)}` : ""}` : `${n} associations ici`;
+      const html = `<div class="cm-pop-inner"><div class="pp-cat">${titre}</div>` +
         items.map((it) => `<a href="#" class="pp-name" data-id="${it.id}" style="display:block;margin:4px 0">${esc(it.name)}</a>`).join("") +
         (n > items.length ? `<div class="pp-city">… et ${n - items.length} autres : filtrez par thème</div>` : "") + `</div>`;
       const pop = L.popup({ className: "cm-pop", maxHeight: 280, autoPan: true }).setLatLng([lat, lng]).setContent(html).openOn(map!);
@@ -441,7 +471,7 @@ export function MapView({ initial, onHome, onPortal, dept }: {
             `<div class="pp-cat">${c.label}</div>` +
             `<div class="pp-name">${esc(props.name)}</div>` +
             `<div class="pp-city"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.3-7-11a7 7 0 0 1 14 0c0 4.7-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>${esc(props.city)}</div>` +
-            (props.approx ? `<div class="pp-city" style="opacity:.75">Position approximative : pas d'adresse précise, point posé près du centre de la commune</div>` : "") +
+            (props.approx ? `<div class="pp-city" style="opacity:.75">Position approximative</div>` : "") +
             `</div>`;
           marker.bindPopup(popHtml, { className: "cm-pop", closeButton: false, offset: [0, -6], autoPan: false });
         }
