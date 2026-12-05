@@ -22,9 +22,41 @@ export class StatsService implements OnModuleInit {
   // Pré-calcule les stats en arrière-plan au démarrage du serveur, puis les RECALCULE
   // toutes les 4 min (avant l'expiration des 5 min). Les visiteurs lisent toujours le
   // dernier résultat en mémoire : ils n'attendent jamais le calcul (plusieurs secondes).
-  onModuleInit() {
+  //
+  // Le dernier résultat est AUSSI rangé en base (table stats_instantane) et relu ici avant
+  // que l'API n'accepte des visiteurs. Avant le 05/12/2026, la mémoire repartait vide à
+  // chaque redémarrage (chaque déploiement) : le recalcul prend plusieurs dizaines de
+  // secondes, et pendant ce temps la carte de l'accueil n'avait plus aucune région colorée
+  // ni de panneau « en direct ». Le résultat relu est marqué périmé : il est servi tout de
+  // suite et recalculé en arrière-plan.
+  async onModuleInit() {
+    await this.relireInstantanes();
     this.warmupCaches();
     setInterval(() => this.warmupCaches(), 1000 * 60 * 4);
+  }
+
+  private async relireInstantanes(): Promise<void> {
+    try {
+      await this.db.execute(sql`CREATE TABLE IF NOT EXISTS stats_instantane (
+        genre text PRIMARY KEY, donnees jsonb NOT NULL, calcule_le timestamptz NOT NULL DEFAULT now())`);
+      const r = await this.db.execute<{ genre: string; donnees: any }>(sql`SELECT genre, donnees FROM stats_instantane`);
+      for (const { genre, donnees } of r.rows) {
+        const c = { data: donnees, exp: 0 }; // périmé : servi, puis recalculé aussitôt
+        if (genre === "stats") this.cacheStats = c;
+        else if (genre === "progress") this.cacheProgress = c;
+        else if (genre === "territory") this.cacheTerritory = c;
+      }
+    } catch (err) {
+      console.error("Relecture des stats enregistrées :", err); // on recalculera, comme avant
+    }
+  }
+
+  // Range le dernier résultat en base (sans attendre : un échec ne gêne pas les visiteurs).
+  private enregistrer(genre: "stats" | "progress" | "territory", donnees: unknown): void {
+    this.db.execute(sql`INSERT INTO stats_instantane (genre, donnees, calcule_le)
+        VALUES (${genre}, ${JSON.stringify(donnees)}::jsonb, now())
+        ON CONFLICT (genre) DO UPDATE SET donnees = EXCLUDED.donnees, calcule_le = now()`)
+      .catch((err) => console.error(`Enregistrement des stats (${genre}) :`, err));
   }
 
   private async warmupCaches() {
@@ -111,6 +143,7 @@ export class StatsService implements OnModuleInit {
       ficheVide:        { n: total - r.avec_social, pct: pct(total - r.avec_social, total) },
     };
     this.cacheStats = { data: res, exp: Date.now() + CACHE_TTL };
+    this.enregistrer("stats", res);
     return res;
   }
 
@@ -272,6 +305,7 @@ export class StatsService implements OnModuleInit {
       }),
     };
     this.cacheProgress = { data: res, exp: Date.now() + CACHE_TTL };
+    this.enregistrer("progress", res);
     return res;
   }
 
@@ -309,6 +343,7 @@ export class StatsService implements OnModuleInit {
       avecSocial: r.soc,
     }));
     this.cacheTerritory = { data: res, exp: Date.now() + CACHE_TTL };
+    this.enregistrer("territory", res);
     return res;
   }
 }
