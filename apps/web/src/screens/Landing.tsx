@@ -692,7 +692,7 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
               <img src="/soutiens/temonia.svg?v=1" alt="Témonia" width={150} height={57} style={{ display: "block", height: 57, width: "auto" }} />
             </a>
             <a href="https://www.fetes-de-france.fr" target="_blank" rel="noopener noreferrer" title="FCF France — Festivals, Carnavals et Fêtes de France">
-              <img src="/soutiens/fcf-france.png?v=1" alt="FCF France — Festivals, Carnavals et Fêtes de France" width={72} height={66} style={{ display: "block", height: 66, width: "auto" }} />
+              <img src="/soutiens/fcf-france.png?v=1" alt="FCF France — Festivals, Carnavals et Fêtes de France" width={99} height={90} style={{ display: "block", height: 90, width: "auto" }} />
             </a>
           </div>
         </div>
