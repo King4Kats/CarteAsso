@@ -94,7 +94,9 @@ function CatChip({ cat, onClick, delay }: { cat: string; onClick: (c: string) =>
   );
 }
 
-const navLink = { background: "transparent", color: "var(--ink)", fontWeight: 700 } as const;
+// textDecoration : les <a> du menu sont soulignés par défaut, pas les <button>
+// (« Référencer / déréférencer » ouvre une fenêtre) → on souligne tout pareil.
+const navLink = { background: "transparent", color: "var(--ink)", fontWeight: 700, textDecoration: "underline" } as const;
 
 // Couleur de la barre de progression par réseau (section "enrichissement en direct").
 const PROG_COLOR: Record<string, string> = {
