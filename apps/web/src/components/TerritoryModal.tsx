@@ -4,9 +4,12 @@
  * grille responsive. Cliquer un département ouvre son territoire sur la carte.
  */
 import { useMemo, useState } from "react";
+// Portail : la fenêtre est attachée à <body>. Rendue dans une section qui crée sa propre
+// couche (z-index), elle passait SOUS le titre et la carte de l'accueil (vu le 05/12/2026).
+import { createPortal } from "react-dom";
 import type { TerritoryStat } from "../lib/api";
 import {
-  COVERED, COVERED_CODES, STATE_COLOR, STATE_LABEL, type DeptMeta,
+  COVERED, COVERED_CODES, STATE_COLOR, STATE_LABEL, type DeptMeta, type ScrapState,
 } from "../data/departements";
 import { Icon } from "./Icon";
 
@@ -18,6 +21,7 @@ function norm(s: string): string {
 
 interface Row {
   meta: DeptMeta;
+  state: ScrapState;
   total: number;
   pctGeo: number;
   pctLien: number;
@@ -25,10 +29,16 @@ interface Row {
 
 export function TerritoryModal({
   territories,
+  activeCode,
+  doneCodes,
   onClose,
   onSelect,
 }: {
   territories: TerritoryStat[] | null;
+  /** Avancement réel (/api/stats/progress), comme la carte : sans lui, l'état figé de
+   *  departements.ts marquait tout « non scrapé », Paris et la Loire-Atlantique compris. */
+  activeCode?: string;
+  doneCodes?: string[];
   onClose: () => void;
   onSelect: (d: DeptMeta) => void;
 }) {
@@ -42,7 +52,9 @@ export function TerritoryModal({
       const t = byCode.get(code);
       const total = t?.total ?? 0;
       const pct = (n: number) => (total ? Math.round((n / total) * 1000) / 10 : 0);
-      return { meta, total, pctGeo: pct(t?.geolocalisees ?? 0), pctLien: pct(t?.avecSocial ?? 0) };
+      const state: ScrapState = code === activeCode ? "en_cours"
+        : doneCodes?.includes(code) ? "fait" : meta.state;
+      return { meta, state, total, pctGeo: pct(t?.geolocalisees ?? 0), pctLien: pct(t?.avecSocial ?? 0) };
     });
     const nq = norm(q.trim());
     const filtered = nq
@@ -54,7 +66,7 @@ export function TerritoryModal({
           : b.total - a.total,
     );
     return filtered;
-  }, [territories, q, sort]);
+  }, [territories, q, sort, activeCode, doneCodes]);
 
   const inp: React.CSSProperties = {
     height: 42, padding: "0 14px", borderRadius: 12, border: "1.5px solid var(--hairline)",
@@ -62,7 +74,7 @@ export function TerritoryModal({
     outline: "none", boxSizing: "border-box",
   };
 
-  return (
+  return createPortal(
     <div
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       style={{
@@ -115,20 +127,21 @@ export function TerritoryModal({
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
               {rows.map((r) => (
                 <button
+                  type="button"
                   key={r.meta.code}
                   onClick={() => { onSelect(r.meta); onClose(); }}
                   style={{
                     textAlign: "left", cursor: "pointer", background: "var(--bg)", borderRadius: "var(--radius)",
                     border: "1px solid var(--hairline)", boxShadow: "var(--shadow-card)", padding: "14px 16px",
-                    fontFamily: "var(--font)",
+                    fontFamily: "var(--font)", minWidth: 0,
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
-                    <span style={{ fontSize: 14.5, fontWeight: 800, color: "var(--ink)" }}>{r.meta.nom}</span>
-                    <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: "0.03em", textTransform: "uppercase", color: STATE_COLOR[r.meta.state], padding: "2px 7px", borderRadius: 20, background: `color-mix(in srgb, ${STATE_COLOR[r.meta.state]} 14%, white)`, whiteSpace: "nowrap" }}>
-                      {STATE_LABEL[r.meta.state]}
-                    </span>
-                  </div>
+                  {/* Pastille AU-DESSUS du nom : côte à côte, elle débordait de la carte et
+                      cassait les noms composés (« Seine- / Saint- / Denis »). */}
+                  <span style={{ display: "inline-block", maxWidth: "100%", marginBottom: 8, fontSize: 10, fontWeight: 800, letterSpacing: "0.03em", textTransform: "uppercase", color: STATE_COLOR[r.state], padding: "2px 8px", borderRadius: 20, background: `color-mix(in srgb, ${STATE_COLOR[r.state]} 14%, white)`, lineHeight: 1.5 }}>
+                    {STATE_LABEL[r.state]}
+                  </span>
+                  <div style={{ fontSize: 14.5, fontWeight: 800, color: "var(--ink)", marginBottom: 2, overflowWrap: "break-word" }}>{r.meta.nom}</div>
                   <div style={{ fontSize: 11.5, color: "var(--muted)", fontWeight: 600, marginBottom: 8 }}>{r.meta.region}</div>
                   <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: "-0.03em", color: "var(--ink)", lineHeight: 1 }}>
                     {r.total.toLocaleString("fr-FR")}
@@ -143,6 +156,7 @@ export function TerritoryModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

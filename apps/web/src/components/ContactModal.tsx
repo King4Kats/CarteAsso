@@ -6,6 +6,9 @@
  * de succès ou d'erreur.
  */
 import { useState } from "react";
+// Portail : la fenêtre est attachée à <body>. Rendue dans une section qui crée sa propre
+// couche (z-index), elle passait SOUS le titre et la carte de l'accueil (vu le 05/12/2026).
+import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import { CATEGORIES } from "../lib/categories";
 import { Icon } from "./Icon";
@@ -84,7 +87,7 @@ export function ContactModal({ mode: initialMode, onClose }: Props) {
     textTransform: "uppercase",
   };
 
-  return (
+  return createPortal(
     // Fond sombre qui couvre tout l'écran. Cliquer EN DEHORS de la fenêtre
     // (sur le fond) ferme la modale ; un clic sur la fenêtre elle-même non.
     <div
@@ -248,6 +251,7 @@ export function ContactModal({ mode: initialMode, onClose }: Props) {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

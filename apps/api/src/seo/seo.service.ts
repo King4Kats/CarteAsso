@@ -474,12 +474,15 @@ table.stats td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:0 0 24px}
 .kpis div{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:var(--soft)}
 .kpis b{display:block;font-size:26px;letter-spacing:-.02em}.kpis span{color:var(--muted);font-size:13px}
+/* Téléphone : « Voir la carte interactive → » débordait de 17 px à 375 px de large et
+   faisait défiler TOUTES les pages de côté (vu le 05/12/2026). */
+@media(max-width:480px){header .cta{padding:8px 14px;font-size:14px}header .cta .long{display:none}.logo img{height:30px}}
 </style>
 </head>
 <body><div class="wrap">
 <header>
   <a class="logo" href="/" aria-label="CarteAsso — accueil"><img src="/logo.svg?v=fr" alt="CarteAsso.fr" width="131" height="34"></a>
-  <a class="cta" href="/">Voir la carte interactive →</a>
+  <a class="cta" href="/">Voir la carte<span class="long"> interactive</span> →</a>
 </header>
 ${o.share ?? ""}
 ${o.body}

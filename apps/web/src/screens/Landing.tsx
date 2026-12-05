@@ -621,6 +621,8 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
           {showTerr && (
             <TerritoryModal
               territories={territories}
+              activeCode={progress?.territoryCode}
+              doneCodes={progress?.done}
               onClose={() => setShowTerr(false)}
               onSelect={onSelect}
             />
