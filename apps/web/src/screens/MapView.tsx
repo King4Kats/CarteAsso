@@ -126,6 +126,8 @@ export function MapView({ initial, onHome, onPortal, dept }: {
   // si le zoom change ou au clic dans le vide, mais PAS quand on ouvre la fiche d'un de ses
   // points (la carte se recentre sans changer de zoom) : on peut les parcourir un par un.
   const ecarteRef = useRef<{ id: number; zoom: number } | null>(null);
+  // Dernière zone dessinée (marge comprise) : un glissé qui y reste ne redessine rien.
+  const dessineRef = useRef<{ bounds: L.LatLngBounds; zoom: number; index: unknown } | null>(null);
   const didFitRef = useRef(false);                                              // recentrage initial déjà fait ?
 
   /* ---- points carte : chargés UNE FOIS par département (fluide ensuite, pas de
@@ -142,7 +144,21 @@ export function MapView({ initial, onHome, onPortal, dept }: {
   // Déplace en douceur la carte vers une association (animation de "vol").
   const flyTo = useCallback((a: Association) => {
     const m = mapRef.current;
-    if (m && a.lat != null && a.lng != null) m.flyTo([a.lat, a.lng], Math.max(m.getZoom(), 11), { duration: 0.7 });
+    if (!m || a.lat == null || a.lng == null) return;
+    if (m.getZoom() < 11) { m.flyTo([a.lat, a.lng], 11, { duration: 0.7 }); return; }
+    // Déjà assez zoomé : on ne bouge la carte que si le point est caché (hors écran ou sous
+    // la fiche, qui couvre la droite). Avant le 05/12/2026, chaque clic relançait une
+    // animation, puis redessinait tous les points, sous le voile flouté de la fiche :
+    // passer d'un point à l'autre d'une rosace était saccadé.
+    const taille = m.getSize();
+    const fiche = Math.min(440, taille.x * 0.92);
+    const pt = m.latLngToContainerPoint([a.lat, a.lng]);
+    const libre = taille.x - fiche - 40;
+    const visible = libre > 120 ? pt.x > 40 && pt.x < libre : pt.x > 20 && pt.x < taille.x - 20;
+    if (visible && pt.y > 140 && pt.y < taille.y - 40) return;
+    const cible = m.containerPointToLatLng([libre > 120 ? libre / 2 + 20 : taille.x / 2, taille.y / 2]);
+    const centre = m.getCenter();
+    m.panTo([centre.lat + (a.lat - cible.lat), centre.lng + (a.lng - cible.lng)], { duration: 0.4 });
   }, []);
 
   // Ouvre la fiche d'une asso déjà chargée et recentre la carte dessus.
@@ -296,14 +312,19 @@ export function MapView({ initial, onHome, onPortal, dept }: {
   }, [filteredPoints]);
 
   // Dessine les paquets et les points visibles dans la vue actuelle.
-  const render = useCallback(() => {
+  const render = useCallback((ev?: unknown) => {
     const map = mapRef.current;
     if (!map) return;
+    const zoom = Math.round(map.getZoom());
+    // Petit déplacement resté dans la marge déjà dessinée, même zoom, mêmes points : rien à
+    // refaire (redessiner des centaines de marqueurs à chaque glissé saccade la carte).
+    const deja = dessineRef.current;
+    if (ev && deja && deja.index === index && deja.zoom === zoom && deja.bounds.contains(map.getBounds())) return;
     if (!layerRef.current) layerRef.current = L.layerGroup().addTo(map);
     const layer = layerRef.current;
     layer.clearLayers();
     const b = map.getBounds().pad(0.2); // une marge : pas de trou en bord d'écran pendant un glissé
-    const zoom = Math.round(map.getZoom());
+    dessineRef.current = { bounds: b, zoom, index };
     if (ecarteRef.current && ecarteRef.current.zoom !== zoom) ecarteRef.current = null;
     const feats = index.getClusters([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom);
     const seuls: { lat: number; lng: number; props: PinProps }[] = [];
@@ -420,6 +441,7 @@ export function MapView({ initial, onHome, onPortal, dept }: {
             `<div class="pp-cat">${c.label}</div>` +
             `<div class="pp-name">${esc(props.name)}</div>` +
             `<div class="pp-city"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.3-7-11a7 7 0 0 1 14 0c0 4.7-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>${esc(props.city)}</div>` +
+            (props.approx ? `<div class="pp-city" style="opacity:.75">Position approximative : pas d'adresse précise, point posé près du centre de la commune</div>` : "") +
             `</div>`;
           marker.bindPopup(popHtml, { className: "cm-pop", closeButton: false, offset: [0, -6], autoPan: false });
         }
