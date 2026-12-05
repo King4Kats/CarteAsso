@@ -109,7 +109,7 @@ export function ContactModal({ mode: initialMode, onClose }: Props) {
         <div style={{ padding: "22px 26px 0", flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
             <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: "-0.03em" }}>
-              {mode === "recenser" ? "Référencer mon association" : "Déférencer une association"}
+              {mode === "recenser" ? "Référencer mon association" : "Déréférencer une association"}
             </h2>
             <button
               onClick={onClose}
@@ -134,7 +134,7 @@ export function ContactModal({ mode: initialMode, onClose }: Props) {
                   cursor: "pointer", transition: "all .15s",
                 }}
               >
-                {m === "recenser" ? "➕ Référencer" : "🗑️ Déférencer"}
+                {m === "recenser" ? "➕ Référencer" : "🗑️ Déréférencer"}
               </button>
             ))}
           </div>

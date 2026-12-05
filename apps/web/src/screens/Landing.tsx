@@ -199,8 +199,7 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
             {onPortal && (
               <button className="btn btn-sm" style={navLink} onClick={onPortal}>← Territoires</button>
             )}
-            <a className="btn btn-sm" style={navLink} href="#choisir">Choisir un territoire</a>
-            <button className="btn btn-sm" style={navLink} onClick={() => setModal("recenser")}>Référencer mon asso</button>
+            <button className="btn btn-sm" style={navLink} onClick={() => setModal("recenser")}>Référencer / déréférencer</button>
             <a className="btn btn-sm" style={navLink} href="#stats">Les données</a>
             {/* Deux portes d'entrée (05/12/2026) : la mairie intègre la carte de sa commune,
                 l'association pose le badge (pages générées par l'API). */}
@@ -234,10 +233,8 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
                     <button className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
                       onClick={() => { setMenuOpen(false); onPortal(); }}>← Territoires</button>
                   )}
-                  <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
-                    href="#choisir" onClick={() => setMenuOpen(false)}>Choisir un territoire</a>
                   <button className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
-                    onClick={() => { setMenuOpen(false); setModal("recenser"); }}>Référencer mon asso</button>
+                    onClick={() => { setMenuOpen(false); setModal("recenser"); }}>Référencer / déréférencer</button>
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
                     href="#stats" onClick={() => setMenuOpen(false)}>Les données</a>
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
@@ -712,7 +709,7 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
           Projet bénévole · Toute la France · Code ouvert
         </p>
         <button onClick={() => setModal("deferencer")} style={{ fontSize: 13, color: "var(--muted)", background: "none", border: 0, cursor: "pointer", fontFamily: "var(--font)", padding: 0 }}>
-          Déférencer une association
+          Référencer / déréférencer une association
         </button>
         {/* Lien discret vers les pages SEO par commune (vraie page serveur) — aide Google
             à les découvrir/crawler en plus du sitemap. */}
