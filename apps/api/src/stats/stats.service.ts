@@ -154,11 +154,50 @@ export class StatsService implements OnModuleInit {
   // à vie (recherche DDG qui a échoué sans poser son marqueur) ; sans tolérance, un tel
   // résidu en tête de liste masquerait tous les départements suivants déjà finis et
   // figerait le "territoire en cours" sur un département quasi terminé.
+  // Département où la recherche des liens a VRAIMENT tourné ces 2 dernières heures (le plus
+  // de fiches traitées). Le 05/12/2026, le panneau annonçait la Loire-Atlantique (54 fiches
+  // bloquées, au-dessus du seuil) alors que le runner travaillait en Seine-et-Marne.
+  // Requête lourde (≈ 13 s : lecture du JSON de toutes les fiches) : gardée 15 minutes.
+  private cacheDirect: { code: string | null; exp: number } | null = null;
+  private async deptEnDirect(): Promise<string | null> {
+    if (this.cacheDirect && this.cacheDirect.exp > Date.now()) return this.cacheDirect.code;
+    const code = await this.calculerDeptEnDirect();
+    this.cacheDirect = { code, exp: Date.now() + 15 * 60 * 1000 };
+    return code;
+  }
+
+  private async calculerDeptEnDirect(): Promise<string | null> {
+    const codes = DEPT_ORDER.map(([c]) => `'${c}'`).join(", ");
+    const rows = await this.db.execute<{ department: string; n: number }>(
+      sql.raw(`
+        SELECT department, count(*)::int AS n
+        FROM associations
+        WHERE department IN (${codes})
+          AND meta ?| array['fbTargetedAt','igTargetedAt','webTargetedAt','helloassoCheckedAt']
+          AND greatest((meta->>'fbTargetedAt')::timestamptz, (meta->>'igTargetedAt')::timestamptz,
+                       (meta->>'webTargetedAt')::timestamptz, (meta->>'helloassoCheckedAt')::timestamptz)
+              > now() - interval '2 hours'
+        GROUP BY department
+        ORDER BY n DESC
+        LIMIT 1
+      `),
+    );
+    return rows.rows[0]?.department ?? null;
+  }
+
   private async activeDept(): Promise<{ code: string; nom: string; next: string; done: string[] }> {
-    const work = await this.deptWorkload();
+    const [work, enDirect] = await Promise.all([this.deptWorkload(), this.deptEnDirect()]);
     const remaining = (c: string) => work.get(c) ?? 0;
     // Terminés = TOUS les dépts sous le seuil (indépendamment de leur position dans l'ordre).
     const done = DEPT_ORDER.filter(([c]) => remaining(c) <= RESIDU_TOLERE).map(([c]) => c);
+    // En priorité : là où la recherche tourne en ce moment. Sinon (runner arrêté), l'ancien
+    // calcul : 1er département de l'ordre qui a encore du travail.
+    const iDirect = enDirect ? DEPT_ORDER.findIndex(([c]) => c === enDirect) : -1;
+    if (iDirect !== -1) {
+      const [code, nom] = DEPT_ORDER[iDirect];
+      const suivant = DEPT_ORDER.find(([c], i) => i > iDirect && remaining(c) > RESIDU_TOLERE);
+      return { code, nom, next: suivant?.[1] ?? "—", done: done.filter((c) => c !== code) };
+    }
     // Actif = 1er dépt de l'ordre avec un VRAI reste de travail (> seuil) = le front réel.
     const idx = DEPT_ORDER.findIndex(([c]) => remaining(c) > RESIDU_TOLERE);
     if (idx === -1) {
