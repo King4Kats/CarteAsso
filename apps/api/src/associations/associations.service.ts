@@ -5,7 +5,7 @@
  * (transforme une adresse en coordonnées lat/lng) et tient à jour le moteur de
  * recherche Meilisearch. Le contrôleur appelle ces méthodes.
  */
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { Inject, Injectable, Logger, NotFoundException, type OnModuleInit } from "@nestjs/common";
 import {
   type Association,
   type CreateAssociationInput,
@@ -104,14 +104,55 @@ function mapRow(r: Row): Association {
   };
 }
 
+/** Condition « au moins un lien en quarantaine ». */
+const EN_QUARANTAINE = sql`meta -> 'quarantine' IS NOT NULL AND meta -> 'quarantine' <> '{}'::jsonb`;
+/** Durée de vie de la liste des fiches en quarantaine gardée en mémoire. */
+const QUARANTAINE_TTL = 10 * 60 * 1000;
+
 @Injectable()
-export class AssociationsService {
+export class AssociationsService implements OnModuleInit {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(PG_POOL) private readonly pool: Pool,
     private readonly geocoder: GeocoderService,
     private readonly search: SearchService,
   ) {}
+  private readonly log = new Logger("AssociationsService");
+
+  /** Liste calculée d'avance, pour que le premier visiteur du tri n'attende pas. */
+  onModuleInit(): void {
+    setTimeout(() => {
+      this.idsQuarantaine().catch((e) => this.log.warn(`Préchauffage de la quarantaine : ${String(e)}`));
+    }, 20_000).unref();
+  }
+
+  // Identifiants des fiches en quarantaine (≈ 20 000), gardés 10 minutes. Trouver ces
+  // fiches oblige PostgreSQL à relire le JSON `meta` de toute la table (≈ 5 Go) : ~6 s,
+  // et l'ancienne version le faisait DEUX fois par visite (comptage + tirage au hasard),
+  // soit 24 à 30 s d'attente sur « Chargement… » (mesuré le 05/12/2026).
+  private quarantaine: { ids: string[]; at: number } | null = null;
+  private quarantaineEnCours: Promise<string[]> | null = null;
+
+  private async idsQuarantaine(): Promise<string[]> {
+    const frais = this.quarantaine && Date.now() - this.quarantaine.at < QUARANTAINE_TTL;
+    if (frais) return this.quarantaine!.ids;
+    if (!this.quarantaineEnCours) {
+      this.quarantaineEnCours = this.db
+        .execute<{ id: string }>(sql`SELECT id FROM associations WHERE ${EN_QUARANTAINE}`)
+        .then((r) => {
+          const ids = r.rows.map((x) => x.id);
+          this.quarantaine = { ids, at: Date.now() };
+          return ids;
+        })
+        .finally(() => { this.quarantaineEnCours = null; });
+    }
+    // Liste périmée : on la sert telle quelle pendant que la nouvelle se calcule.
+    if (this.quarantaine) {
+      this.quarantaineEnCours.catch(() => undefined);
+      return this.quarantaine.ids;
+    }
+    return this.quarantaineEnCours;
+  }
 
   /** Construit la clause WHERE commune (filtres catégorie / dept / texte / bbox). */
   private buildWhere(q: ListAssociationsQuery): SQL {
@@ -286,11 +327,19 @@ export class AssociationsService {
 
   /** Liste les fiches ayant au moins un lien en quarantaine (revue manuelle). */
   async listQuarantine(page: number, limit: number): Promise<Paginated<QuarantineAssoc>> {
-    const offset = (page - 1) * limit;
-    const where = sql`meta -> 'quarantine' IS NOT NULL AND meta -> 'quarantine' <> '{}'::jsonb`;
-    const countRes = await this.db.execute<{ n: number }>(
-      sql`SELECT count(*)::int AS n FROM associations WHERE ${where}`,
-    );
+    // Tirage au hasard dans la liste en mémoire (l'ancien ORDER BY random() rendait de
+    // toute façon une page différente à chaque appel). On tire un peu plus que demandé :
+    // une fiche triée depuis le calcul de la liste est écartée par la condition SQL.
+    const ids = await this.idsQuarantaine();
+    const tirage = ids.slice();
+    const n = Math.min(tirage.length, limit + 10);
+    for (let i = 0; i < n; i++) {
+      const j = i + Math.floor(Math.random() * (tirage.length - i));
+      [tirage[i], tirage[j]] = [tirage[j], tirage[i]];
+    }
+    const choisis = tirage.slice(0, n);
+    if (!choisis.length) return { items: [], page, limit, total: 0 };
+    const liste = sql.join(choisis.map((id) => sql`${id}::uuid`), sql`, `);
     const res = await this.db.execute<{
       id: string; name: string; city: string | null; department: string | null;
       description: string | null; social: Record<string, string> | null;
@@ -298,15 +347,15 @@ export class AssociationsService {
     }>(sql`
       SELECT id, name, city, department, description,
              social, meta -> 'quarantine' AS quarantine
-      FROM associations WHERE ${where}
-      ORDER BY random() LIMIT ${limit} OFFSET ${offset}
+      FROM associations WHERE id IN (${liste}) AND ${EN_QUARANTAINE}
+      LIMIT ${limit}
     `);
     return {
       items: res.rows.map((r) => ({
         id: r.id, name: r.name, city: r.city, department: r.department,
         description: r.description, social: r.social ?? {}, quarantine: r.quarantine ?? {},
       })),
-      page, limit, total: countRes.rows[0]?.n ?? 0,
+      page, limit, total: ids.length,
     };
   }
 
