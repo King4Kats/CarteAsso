@@ -1,0 +1,6 @@
+mots-fr.tsv.gz : lexique (mot sans accent -> graphie) tiré des « Dictionnaires orthographiques
+français » de Grammalecte (Olivier R., https://grammalecte.net/), version 7.0, livrés avec
+LibreOffice, sous licence Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/).
+
+Produit par scripts/seo/mots_francais.py (développement des formes fléchies), avec les
+choix de scripts/seo/mots_preferes.tsv. Utilisé par apps/api/src/seo/texte-rna.ts.

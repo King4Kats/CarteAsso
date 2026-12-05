@@ -285,7 +285,7 @@ export class OuvertService {
   }
 
   /** Fiche complète d'une association (null si inconnue ou non publiée). */
-  async fiche(id: string): Promise<(AssoOuverte & { page_commune: string | null; adresse_carte: string }) | null> {
+  async fiche(id: string): Promise<(AssoOuverte & { page_commune: string | null; page_theme: { nom: string; url: string } | null; adresse_carte: string }) | null> {
     if (!UUID.test(id)) return null;
     const r = await this.db.execute<Ligne>(sql`
       SELECT ${COLONNES}, NULL::float8 AS distance_m
@@ -296,11 +296,14 @@ export class OuvertService {
     // Nom OFFICIEL de la commune (« La Roche-sur-Yon » et pas « Roche-sur-Yon » ou
     // « LA ROCHE-SUR-YON » comme le RNA l'écrit parfois) et lien vers sa page.
     const commune = await this.seo.communeDe(l.department, l.city, l.postal_code);
+    // Page « Associations sportives à <commune> » quand elle existe (fil d'Ariane de la fiche).
+    const theme = await this.seo.pageTheme(l.department, l.city, l.postal_code, l.category_id);
     const ouverte = this.versOuverte(l);
     return {
       ...ouverte,
       commune: commune?.display ?? ouverte.commune,
       page_commune: commune?.url ?? null,
+      page_theme: theme,
       adresse_carte: `${BASE}/`,
     };
   }

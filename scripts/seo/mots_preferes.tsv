@@ -1,0 +1,44 @@
+# Mots dont la forme SANS accent existe en français mais est rare dans l'objet d'une
+# association : on affiche la forme accentuée. Choisis le 05/12/2026 parmi les ambiguïtés
+# les plus fréquentes d'un échantillon de 5 % du RNA (voir mots_francais.py).
+# clé (sans accent)   forme affichée
+comite comité
+comites comités
+federer fédérer
+lies liés
+lie lié
+prive privé
+prives privés
+salaries salariés
+grace grâce
+age âge
+ages âges
+destine destiné
+destines destinés
+passionnes passionnés
+handicapes handicapés
+appropries appropriés
+organises organisés
+pole pôle
+poles pôles
+adaptes adaptés
+associes associés
+aines aînés
+congres congrès
+scolarises scolarisés
+situe situé
+pres près
+varies variés
+foret forêt
+forets forêts
+media média
+medias médias
+abandonnes abandonnés
+proposes proposés
+fondes fondés
+engages engagés
+mobilises mobilisés
+cite cité
+cites cités
+periodiques périodiques
+paris Paris

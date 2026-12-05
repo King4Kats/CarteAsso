@@ -6,7 +6,9 @@
  */
 import { Injectable } from "@nestjs/common";
 import { CATEGORIES } from "@carteasso/shared";
-import { BASE, HOST, SeoService, esc } from "../seo/seo.service";
+import { BASE, HOST, SeoService, aCommune, esc } from "../seo/seo.service";
+import { SEO_DEPARTEMENTS } from "../seo/territoires";
+import { nomLisible, texteLisible } from "../seo/texte-rna";
 import { OuvertService, type AssoOuverte, type ParamsRecherche } from "./ouvert.service";
 
 @Injectable()
@@ -118,15 +120,30 @@ fetch("${ex}")
     const lieu = [a.commune, a.code_postal].filter(Boolean).join(" ");
     const dist = a.distance_km != null ? ` · ${a.distance_km.toLocaleString("fr-FR")} km` : "";
     const site = a.site_web ? ` <a href="${esc(a.site_web)}" rel="nofollow noopener" target="_blank">site</a>` : "";
-    const desc = a.description ? `<br><span class="cat">${esc(a.description.slice(0, 180))}${a.description.length > 180 ? "…" : ""}</span>` : "";
-    return `  <li><a class="nom" href="/association/${a.id}" style="color:inherit;font-size:inherit;margin:0">${esc(a.nom)}</a> <span class="cat">· ${esc(a.categorie)}${lieu ? ` · ${esc(lieu)}` : ""}${dist}</span>${site}${desc}</li>`;
+    const texte = a.description ? texteLisible(a.description) : "";
+    const desc = texte ? `<br><span class="cat">${esc(texte.slice(0, 180))}${texte.length > 180 ? "…" : ""}</span>` : "";
+    return `  <li><a class="nom" href="/association/${a.id}" style="color:inherit;font-size:inherit;margin:0">${esc(nomLisible(a.nom))}</a> <span class="cat">· ${esc(a.categorie)}${lieu ? ` · ${esc(lieu)}` : ""}${dist}</span>${site}${desc}</li>`;
   }
 
   /** Fiche d'une association. null = inconnue (404). */
   async association(id: string): Promise<string | null> {
-    const a = await this.ouvert.fiche(id);
-    if (!a) return null;
+    const brute = await this.ouvert.fiche(id);
+    if (!brute) return null;
+    // Le RNA écrit les noms en MAJUSCULES et les objets sans accents ni apostrophes :
+    // on les rend lisibles à l'affichage (voir seo/texte-rna.ts). La base n'est pas modifiée.
+    const a = { ...brute, nom: nomLisible(brute.nom), description: brute.description ? texteLisible(brute.description) : null };
     const lieu = [a.commune, a.code_postal].filter(Boolean).join(" ");
+    const dep = a.departement ? SEO_DEPARTEMENTS[a.departement] : undefined;
+    // Fil d'Ariane : Accueil › Département › Commune › Association. Google l'affiche à la
+    // place de l'adresse (/association/5c8e…), et chaque fiche renvoie vers sa commune.
+    const ariane: [string, string][] = [["Accueil", `${BASE}/`]];
+    if (dep) ariane.push([dep.nom, `${BASE}/${dep.slug}`]);
+    if (a.page_commune && a.commune) ariane.push([a.commune, a.page_commune]);
+    if (a.page_theme) ariane.push([a.page_theme.nom, a.page_theme.url]);
+    ariane.push([a.nom, a.url]);
+    const arianeHtml = `<nav class="ariane" aria-label="Fil d'Ariane" style="font-size:13px;color:var(--muted);margin:0 0 10px">${ariane
+      .map(([n, u], i) => (i < ariane.length - 1 ? `<a href="${esc(u.replace(BASE, "") || "/")}" style="color:var(--muted)">${esc(n)}</a>` : `<span aria-current="page">${esc(n)}</span>`))
+      .join(" › ")}</nav>`;
     const liens: [string, string | null][] = [
       ["Site internet", a.site_web], ["Facebook", a.facebook], ["Instagram", a.instagram], ["HelloAsso", a.helloasso],
     ];
@@ -137,15 +154,20 @@ fetch("${ex}")
       a.telephone ? `<li><span class="nom">Téléphone</span> ${esc(a.telephone)}</li>` : "",
     ].join("");
     const riche = Boolean(a.description || liensHtml || contact);
-    const titre = `${a.nom}${a.commune ? ` — association à ${a.commune}` : ""}`;
-    const desc = a.description
-      ? `${a.nom} (${a.categorie.toLowerCase()}${a.commune ? `, ${a.commune}` : ""}) : ${a.description.slice(0, 140)}`
-      : `${a.nom} : association ${a.categorie.toLowerCase()}${a.commune ? ` à ${a.commune}` : ""}. Coordonnées et liens sur CarteAsso.`;
-    const jsonld = JSON.stringify({
+    const titre = `${a.nom}${a.commune ? ` — association ${aCommune(a.commune)}${a.code_postal ? ` (${a.code_postal})` : ""}` : ""}`;
+    // Description coupée sur un mot entier (pas « laudiovi… »).
+    const coupe = a.description && a.description.length > 140 ? `${a.description.slice(0, 140).replace(/\s+\S*$/, "")}…` : a.description;
+    // Après les deux-points, minuscule (« … : l'aide à… »), sauf sigle (« FFSA »).
+    const extrait = coupe && /^[A-ZÀ-Ý][a-zà-ÿ']/.test(coupe) ? coupe.charAt(0).toLowerCase() + coupe.slice(1) : coupe;
+    const desc = extrait
+      ? `${a.nom} (${a.categorie.toLowerCase()}${a.commune ? `, ${a.commune}` : ""}) : ${extrait}`
+      : `${a.nom} : association ${a.categorie.toLowerCase()}${a.commune ? ` ${aCommune(a.commune)}` : ""}. Coordonnées et liens sur CarteAsso.`;
+    const ngo = {
       "@context": "https://schema.org",
       "@type": "NGO",
       "@id": a.url,
       name: a.nom,
+      ...(brute.nom !== a.nom ? { alternateName: brute.nom } : {}),
       url: a.site_web ?? a.url,
       ...(a.description ? { description: a.description } : {}),
       ...(a.numero_rna ? { identifier: { "@type": "PropertyValue", propertyID: "RNA", value: a.numero_rna } } : {}),
@@ -158,14 +180,16 @@ fetch("${ex}")
       ...(a.telephone ? { telephone: a.telephone } : {}),
       sameAs: [a.site_web, a.facebook, a.instagram, a.helloasso].filter(Boolean),
       subjectOf: { "@type": "WebPage", url: a.url, publisher: { "@id": `${BASE}/#org` } },
-    });
+    };
+    const jsonld = JSON.stringify([ngo, this.seo.breadcrumb(ariane)]);
     const body = `
+${arianeHtml}
 <h1>${esc(a.nom)}</h1>
-<p class="lead">Association <strong>${esc(a.categorie.toLowerCase())}</strong>${lieu ? ` à <strong>${esc(lieu)}</strong>` : ""}${a.departement ? ` (département ${esc(a.departement)})` : ""}.${a.numero_rna ? ` Numéro RNA : ${esc(a.numero_rna)}.` : ""}</p>
+<p class="lead">Association <strong>${esc(a.categorie.toLowerCase())}</strong>${lieu ? ` à <strong>${esc(lieu)}</strong>` : ""}${dep ? ` (${esc(dep.nom)})` : a.departement ? ` (département ${esc(a.departement)})` : ""}.${a.numero_rna ? ` Numéro RNA : ${esc(a.numero_rna)}.` : ""}</p>
 ${a.description ? `<h2>Présentation</h2>\n<p>${esc(a.description)}</p>` : ""}
 ${liensHtml || contact ? `<h2>Coordonnées et liens</h2>\n<ul class="assos">\n${liensHtml}\n${contact}\n</ul>` : `<p class="lead">Pas encore de site ni de réseau social vérifié pour cette association.</p>`}
 <h2>Autour de ${esc(a.commune ?? "cette association")}</h2>
-<div class="deps">${a.page_commune ? `<a href="${a.page_commune.replace(BASE, "")}">Toutes les associations de ${esc(a.commune ?? "la commune")}</a>` : ""}<a href="/recherche?lieu=${encodeURIComponent(a.code_postal ?? a.commune ?? "")}">Associations à proximité</a><a href="/">Carte interactive</a></div>
+<div class="deps">${a.page_theme ? `<a href="${a.page_theme.url.replace(BASE, "")}">${esc(a.page_theme.nom)} ${esc(aCommune(a.commune ?? ""))}</a>` : ""}${a.page_commune ? `<a href="${a.page_commune.replace(BASE, "")}">Toutes les associations ${esc(aCommune(a.commune ?? "la commune"))}</a>` : ""}<a href="/recherche?lieu=${encodeURIComponent(a.code_postal ?? a.commune ?? "")}">Associations à proximité</a><a href="/">Carte interactive</a></div>
 <p class="lead" style="margin-top:28px">Vous gérez cette association ? Ajoutez le <a href="/badge">badge « Référencée sur CarteAsso »</a> à votre site. Informations issues du Répertoire National des Associations et vérifiées par CarteAsso ; citer « Source : CarteAsso — ${HOST} ».</p>`;
     return this.seo.doc({
       title: titre,

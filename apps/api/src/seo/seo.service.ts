@@ -8,7 +8,7 @@
  * Ces pages ne sont PAS mises en avant dans le site (on n'y arrive que via Google) ;
  * elles renvoient vers la carte interactive. Le sitemap.xml les liste toutes.
  */
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, Logger, type OnModuleInit } from "@nestjs/common";
 import { sql } from "drizzle-orm";
 import { CATEGORIES } from "@carteasso/shared";
 import { DB, type Db } from "../db/db.module";
@@ -16,7 +16,8 @@ import { SEO_DEPARTEMENTS, SEO_DEPT_CODES, SEO_CODE_BY_SLUG } from "./territoire
 import { getEnv } from "../config/env";
 import { renderOg } from "./og-image";
 import { confidentialiteBody, mentionsBody, type Editeur } from "./legal";
-import { communeOfficielle, distanceKm } from "./communes-officielles";
+import { cleCommune, communeOfficielle, distanceKm } from "./communes-officielles";
+import { nomLisible, texteLisible } from "./texte-rna";
 
 // Domaine public, réglable par SITE_URL (voir config/env.ts) : rien d'autre à changer
 // pour changer de domaine (bascule gemenskarte.fr -> carteasso.fr faite le 20/11/2026).
@@ -55,6 +56,32 @@ const CAT_SLUG: Record<string, string> = {
 const CAT_BY_SLUG: Record<string, string> = Object.fromEntries(
   Object.entries(CAT_SLUG).map(([id, slug]) => [slug, id]),
 );
+
+// Pages « thème × commune » (/vendee/challans/associations-sportives), depuis le 05/12/2026 :
+// les internautes cherchent « association sportive Challans », « association culturelle
+// Bordeaux », « association sociale et solidaire Colomiers ». Une page seulement à partir de
+// SEUIL_THEME associations du thème dans la commune (environ 22 000 pages) : en dessous, la
+// page commune suffit, et une page maigre gaspillerait l'exploration de Google.
+export const SEUIL_THEME = 15;
+// « associations sportives », pour les titres et les phrases.
+const THEME_PHRASE: Record<string, string> = {
+  sport: "associations sportives",
+  cult: "associations culturelles",
+  eco: "associations pour l'environnement",
+  social: "associations de vie locale",
+  soli: "associations de solidarité",
+  edu: "associations d'éducation et de jeunesse",
+  patri: "associations de patrimoine",
+};
+const THEME_SINGULIER: Record<string, string> = {
+  sport: "association sportive",
+  cult: "association culturelle",
+  eco: "association pour l'environnement",
+  social: "association de vie locale",
+  soli: "association de solidarité",
+  edu: "association d'éducation et de jeunesse",
+  patri: "association de patrimoine",
+};
 
 export function esc(s: string | null | undefined): string {
   return (s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -98,6 +125,7 @@ interface Commune {
   cp: string | null;            // code postal principal (le plus fréquent)
   lat: number | null; lon: number | null;
   paires: [string, string][];   // (city, postal_code ou "")
+  cats: Record<string, number>; // nombre d'associations par thème (catégorie)
 }
 
 interface IndexCommunes {
@@ -108,8 +136,22 @@ interface IndexCommunes {
 }
 
 @Injectable()
-export class SeoService {
+export class SeoService implements OnModuleInit {
   constructor(@Inject(DB) private readonly db: Db) {}
+  private readonly log = new Logger("SeoService");
+
+  /** Au démarrage puis toutes les 5 h 30 : la liste des communes et la page /chiffres sont
+   *  calculées d'avance. Sans cela, le premier visiteur (souvent Googlebot) attendait
+   *  2 secondes après chaque redémarrage de l'API (mesuré le 05/12/2026). */
+  onModuleInit(): void {
+    const prechauffer = () => {
+      this.indexCommunes()
+        .then(() => this.construireChiffres())
+        .catch((e) => this.log.warn(`Préchauffage des pages SEO : ${String(e)}`));
+    };
+    setTimeout(prechauffer, 15_000).unref();
+    setInterval(prechauffer, 5.5 * 3600 * 1000).unref();
+  }
 
   // La liste des communes (tous départements couverts) change peu : cache 30 min.
   private cache: { at: number; idx: IndexCommunes } | null = null;
@@ -130,15 +172,30 @@ export class SeoService {
 
   private async construireIndex(): Promise<IndexCommunes> {
     const inList = SEO_DEPT_CODES.map((c) => `'${c}'`).join(","); // codes constants -> sûr
-    const rows = await this.db.execute<{ department: string; city: string; cp: string; n: number; updated: unknown }>(
+    // Une ligne par (ville, code postal, thème) : le compte par thème sert aux pages
+    // « thème × commune » (/vendee/challans/associations-sportives).
+    const parTheme = await this.db.execute<{ department: string; city: string; cp: string; category_id: string; n: number; updated: unknown }>(
       sql.raw(`
-        SELECT department, city, coalesce(postal_code, '') AS cp, count(*)::int AS n, max(updated_at) AS updated
+        SELECT department, city, coalesce(postal_code, '') AS cp, category_id, count(*)::int AS n, max(updated_at) AS updated
         FROM associations
         WHERE department IN (${inList}) AND status = 'published'
           AND city IS NOT NULL AND length(trim(city)) > 0
-        GROUP BY department, city, coalesce(postal_code, '')
+        GROUP BY department, city, coalesce(postal_code, ''), category_id
       `),
     );
+    // Regroupées par (ville, code postal), avec le détail par thème.
+    type Ligne = { department: string; city: string; cp: string; n: number; updated: string; cats: Record<string, number> };
+    const parPaireBrute = new Map<string, Ligne>();
+    for (const r of parTheme.rows) {
+      const k = `${r.department}|${r.city}|${r.cp}`;
+      const l = parPaireBrute.get(k) ?? { department: r.department, city: r.city, cp: r.cp, n: 0, updated: "2024-01-01", cats: {} };
+      l.n += r.n;
+      l.cats[r.category_id] = (l.cats[r.category_id] ?? 0) + r.n;
+      const d = isoDate(r.updated);
+      if (d > l.updated) l.updated = d;
+      parPaireBrute.set(k, l);
+    }
+    const rows = { rows: [...parPaireBrute.values()] };
 
     // 1. Regroupement : chaque (ville, code postal) va à sa commune officielle.
     type Groupe = Commune & { cpCount: Map<string, number>; cityCount: Map<string, number>; officiel: boolean };
@@ -155,14 +212,14 @@ export class SeoService {
       if (!g) {
         g = {
           dept: r.department, deptSlug: meta.slug, display: off?.nom ?? "", slug: "", n: 0, updated: "2024-01-01",
-          code: off?.code ?? null, cp: null, lat: off?.lat ?? null, lon: off?.lon ?? null, paires: [],
+          code: off?.code ?? null, cp: null, lat: off?.lat ?? null, lon: off?.lon ?? null, paires: [], cats: {},
           cpCount: new Map(), cityCount: new Map(), officiel: !!off,
         };
         groupes.set(cle, g);
       }
       g.n += r.n;
-      const d = isoDate(r.updated);
-      if (d > g.updated) g.updated = d;
+      for (const [cat, n] of Object.entries(r.cats)) g.cats[cat] = (g.cats[cat] ?? 0) + n;
+      if (r.updated > g.updated) g.updated = r.updated;
       g.paires.push([r.city, r.cp]);
       if (r.cp) g.cpCount.set(r.cp, (g.cpCount.get(r.cp) ?? 0) + r.n);
       g.cityCount.set(cleanCity(r.city), (g.cityCount.get(cleanCity(r.city)) ?? 0) + r.n);
@@ -223,6 +280,19 @@ export class SeoService {
     return c ? { display: c.display, url: `${BASE}/${c.deptSlug}/${c.slug}` } : null;
   }
 
+  /** Thèmes de la commune qui ont leur page (au moins SEUIL_THEME associations). */
+  private themesAvecPage(c: Commune): string[] {
+    return CAT_ORDER.filter((id) => (c.cats[id] ?? 0) >= SEUIL_THEME && CAT_SLUG[id]);
+  }
+
+  /** Page « thème × commune » d'une association (fil d'Ariane de sa fiche), ou null. */
+  async pageTheme(dept: string | null, city: string | null, cp: string | null, catId: string): Promise<{ nom: string; url: string } | null> {
+    if (!dept || !city) return null;
+    const c = (await this.indexCommunes()).parPaire.get(`${dept}|${city}|${cp ?? ""}`);
+    if (!c || (c.cats[catId] ?? 0) < SEUIL_THEME) return null;
+    return { nom: maj(THEME_PHRASE[catId]), url: `${BASE}/${c.deptSlug}/${c.slug}/${CAT_SLUG[catId]}` };
+  }
+
   /** Commune d'une page (/<deptSlug>/<slug>). */
   private async communeParSlug(deptSlug: string, slug: string): Promise<Commune | null> {
     const dept = SEO_CODE_BY_SLUG[deptSlug];
@@ -259,16 +329,18 @@ export class SeoService {
       .map((e) => e.x);
   }
 
-  /** Points de la carte d'une page commune : [lat, lon, id, nom, catégorie], 4 000 au plus. */
-  async pointsCommune(deptSlug: string, slug: string): Promise<{ points: [number, number, string, string, string][] } | null> {
+  /** Points de la carte d'une page commune : [lat, lon, id, nom, catégorie], 4 000 au plus.
+   *  `cat` : seulement un thème (carte d'une page « thème × commune »). */
+  async pointsCommune(deptSlug: string, slug: string, cat?: string): Promise<{ points: [number, number, string, string, string][] } | null> {
     const c = await this.communeParSlug(deptSlug, slug);
     if (!c) return null;
+    const theme = cat && CAT_SLUG[cat] ? cat : null;
     // Points écartés : ceux à plus de 40 km de la commune. En 12/2026, 56 598 fiches étaient
     // posées au point (0,0) (géocodage raté), d'autres à l'adresse d'un siège lointain ;
     // sans ce filtre, la carte de Nantes dézoomait jusqu'au golfe de Guinée.
     // Un cadre de ± 0,4° (environ 45 km sur 30 km) : simple comparaison de coordonnées,
     // bien plus rapide qu'une vraie distance (Paris : 11 s avec ST_DWithin en geography).
-    const cle = `${c.dept}|${c.slug}`;
+    const cle = `${c.dept}|${c.slug}|${theme ?? ""}`;
     const enCache = this.cachePoints.get(cle);
     if (enCache && Date.now() - enCache.at < 30 * 60 * 1000) return enCache.data;
     const proche = c.lat != null && c.lon != null
@@ -278,12 +350,13 @@ export class SeoService {
       SELECT id, name, category_id, ST_Y(location) AS lat, ST_X(location) AS lng
       FROM associations
       WHERE ${this.filtreCommune(c)} AND location IS NOT NULL AND ${proche}
+        ${theme ? sql`AND category_id = ${theme}` : sql``}
       ORDER BY (coalesce(social, '{}'::jsonb) <> '{}'::jsonb) DESC, name ASC
       LIMIT 4000
     `);
     const data = {
       points: r.rows.map((a): [number, number, string, string, string] =>
-        [Math.round(a.lat * 1e5) / 1e5, Math.round(a.lng * 1e5) / 1e5, a.id, a.name, a.category_id]),
+        [Math.round(a.lat * 1e5) / 1e5, Math.round(a.lng * 1e5) / 1e5, a.id, nomLisible(a.name), a.category_id]),
     };
     // Cache borné : 300 communes au plus (les plus récentes), 30 minutes chacune.
     if (this.cachePoints.size >= 300) this.cachePoints.delete(this.cachePoints.keys().next().value!);
@@ -410,12 +483,12 @@ table.stats td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:
 </header>
 ${o.share ?? ""}
 ${o.body}
-<footer>Données issues du Répertoire National des Associations (RNA, data.gouv.fr) et enrichissements CarteAsso, sous <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/" rel="license">Licence Ouverte 2.0</a> (réutilisation libre avec mention « CarteAsso — ${HOST} »). · <a href="/">Accueil</a> · <a href="/territoires">Toutes les communes</a> · <a href="/chiffres">Les associations en chiffres</a> · <a href="/badge">Badge et carte à intégrer</a> · <a href="/mentions-legales">Mentions légales</a> · <a href="/confidentialite">Confidentialité</a></footer>
+<footer>Données issues du Répertoire National des Associations (RNA, data.gouv.fr) et enrichissements CarteAsso, sous <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/" rel="license">Licence Ouverte 2.0</a> (réutilisation libre avec mention « CarteAsso — ${HOST} »). · <a href="/">Accueil</a> · <a href="/territoires">Toutes les communes</a> · <a href="/chiffres">Les associations en chiffres</a> · <a href="/mairies">Mairies : intégrer la liste</a> · <a href="/badge">Badge</a> · <a href="/mentions-legales">Mentions légales</a> · <a href="/confidentialite">Confidentialité</a></footer>
 </div></body></html>`;
   }
 
   /** Fil d'Ariane schema.org (BreadcrumbList) : aide Google à afficher le chemin. */
-  private breadcrumb(items: [string, string][]): object {
+  breadcrumb(items: [string, string][]): object {
     return {
       "@context": "https://schema.org", "@type": "BreadcrumbList",
       itemListElement: items.map(([name, url], i) => ({
@@ -460,19 +533,24 @@ ${o.body}
       const safeSite = site && /^https?:\/\//i.test(site) ? site : null;
       const link = safeSite ? ` <a href="${esc(safeSite)}" target="_blank" rel="nofollow noopener">site</a>` : "";
       // Le nom mène à la fiche de l'association (/association/<id>) : page à citer.
-      return `  <li><a class="nom" href="/association/${a.id}" style="color:inherit;font-size:inherit;margin:0">${esc(a.name)}</a> <span class="cat">· ${esc(label)}</span>${link}</li>`;
+      return `  <li><a class="nom" href="/association/${a.id}" style="color:inherit;font-size:inherit;margin:0">${esc(nomLisible(a.name))}</a> <span class="cat">· ${esc(label)}</span>${link}</li>`;
     };
 
     // On REGROUPE par catégorie : chaque groupe devient une section avec un H2
     // riche en mots-clés ("Associations sportives à <ville>"). Bien meilleur pour
     // le référencement que la liste à plat (structure + longue traîne).
+    const fr = (n: number) => n.toLocaleString("fr-FR");
     const byCat: Record<string, typeof items> = {};
     for (const a of items) (byCat[a.category_id] ??= []).push(a);
     const catsPresent = CAT_ORDER.filter((id) => byCat[id]?.length);
     const sections = catsPresent.map((id) => {
       const genre = CAT_GENRE[id] ?? (CAT_LABEL[id] ?? "").toLowerCase();
       const lis = byCat[id].map(renderLi).join("\n");
-      return `<h2>Associations ${esc(genre)} ${esc(aCommune(c.display))}</h2>\n<ul class="assos">\n${lis}\n</ul>`;
+      // Lien vers la page du thème dans la commune, quand elle existe (toutes les assos
+      // du thème, avec leur objet) : maillage vers les pages « thème × commune ».
+      const tout = (c.cats[id] ?? 0) >= SEUIL_THEME
+        ? `\n<p class="lead" style="font-size:14px;margin:10px 0 0"><a href="/${c.deptSlug}/${c.slug}/${CAT_SLUG[id]}">Toutes les ${fr(c.cats[id])} ${esc(THEME_PHRASE[id])} ${esc(deCommune(c.display))} →</a></p>` : "";
+      return `<h2>Associations ${esc(genre)} ${esc(aCommune(c.display))}</h2>\n<ul class="assos">\n${lis}\n</ul>${tout}`;
     }).join("\n");
     const reste = c.n > items.length ? `<p class="lead">… et ${c.n - items.length} autres associations ${esc(aCommune(c.display))}, à découvrir sur la <a href="/">carte interactive</a>.</p>` : "";
 
@@ -486,7 +564,6 @@ ${o.body}
       .map((x) => `<a href="/${x.deptSlug}/${x.slug}">Associations ${esc(aCommune(x.display))}</a>`)
       .join("");
     const voisinesTitre = proches.length ? `Associations près ${esc(deCommune(c.display))}` : `Autres communes — ${esc(deptNom)}`;
-    const fr = (n: number) => n.toLocaleString("fr-FR");
     const lieuCourt = c.cp ?? deptNom; // « Challans (85300) » : le code postal départage les homonymes
 
     // Phrase d'intro unique : ville + département + région + nombre + catégories.
@@ -518,6 +595,10 @@ ${o.body}
         `Parcourez la liste par thème (${themesTxt}), ou cherchez une activité précise avec le moteur de recherche de CarteAsso. Chaque fiche donne les coordonnées de l'association, son site et ses réseaux sociaux quand ils ont été vérifiés.`,
       ],
       [
+        `Existe-t-il un annuaire des associations ${deCommune(c.display)} ?`,
+        `Oui : cette page est un annuaire gratuit et à jour des associations ${deCommune(c.display)}, classées par domaine, avec leur adresse sur la carte, leur site et leurs réseaux sociaux quand ils ont été vérifiés. Il est tiré du Répertoire National des Associations (RNA).`,
+      ],
+      [
         `Quels types d'associations trouve-t-on ${aCommune(c.display)} ?`,
         themes.length
           ? `${maj(aCommune(c.display))}, on trouve notamment des associations ${themes.join(", ")}.`
@@ -536,14 +617,14 @@ ${o.body}
     const title = c.n > 1
       ? `Associations ${aCommune(c.display)} (${lieuCourt}) : carte et liste des ${fr(c.n)} assos`
       : `Association ${aCommune(c.display)} (${lieuCourt}) : carte et coordonnées`;
-    const desc = `Carte et liste des ${assos(c.n)} ${deCommune(c.display)} (${c.cp ? `${c.cp}, ` : ""}${deptNom}) : ${themesTxt}. Coordonnées, site et réseaux vérifiés, sur une carte gratuite.`;
+    const desc = `Carte, liste et annuaire des ${assos(c.n)} ${deCommune(c.display)} (${c.cp ? `${c.cp}, ` : ""}${deptNom}) : ${themesTxt}. Coordonnées, site et réseaux vérifiés, gratuitement.`;
     const url = `${BASE}/${c.deptSlug}/${c.slug}`;
     const jsonld = JSON.stringify([
       {
         "@context": "https://schema.org", "@type": "ItemList",
         name: `Associations ${aCommune(c.display)} (${deptNom})`, numberOfItems: c.n,
         itemListElement: items.slice(0, 100).map((a, i) => ({
-          "@type": "ListItem", position: i + 1, name: a.name, url: `${BASE}/association/${a.id}`,
+          "@type": "ListItem", position: i + 1, name: nomLisible(a.name), url: `${BASE}/association/${a.id}`,
         })),
       },
       ...(c.lat != null && c.lon != null ? [{
@@ -572,10 +653,17 @@ ${o.body}
     const carte = `<h2>Carte des associations ${esc(deCommune(c.display))}</h2>
 <div id="carte-commune" class="carte" data-points="/api/seo/points/${c.deptSlug}/${c.slug}"${c.lat != null && c.lon != null ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ""} role="region" aria-label="Carte des associations ${esc(deCommune(c.display))}"><p class="lead">La carte des associations ${esc(deCommune(c.display))} s'affiche ici. Sans JavaScript, ouvrez la <a href="/">carte interactive</a>.</p></div>
 <p class="lead" style="font-size:13px;margin-top:6px">Un point = une association, à l'adresse déclarée au RNA. Couleur = domaine. <a href="/">Ouvrir la carte interactive de CarteAsso →</a></p>`;
+    // Pages thème × commune existantes, en tête de page : « Associations sportives (52) ».
+    const themesPages = this.themesAvecPage(c).map((id) =>
+      `<a href="/${c.deptSlug}/${c.slug}/${CAT_SLUG[id]}">${esc(maj(THEME_PHRASE[id]))} <span class="c">${fr(c.cats[id])}</span></a>`).join("");
+    const ariane = `<nav class="ariane" aria-label="Fil d'Ariane" style="font-size:13px;color:var(--muted);margin:0 0 10px"><a href="/" style="color:var(--muted)">Accueil</a> › <a href="/${c.deptSlug}" style="color:var(--muted)">${esc(deptNom)}</a> › <span aria-current="page">${esc(c.display)}</span></nav>`;
     const body = `
-<h1>Associations ${esc(aCommune(c.display))} (${esc(deptNom)})</h1>
-<p class="lead">Vous cherchez une <strong>association ${esc(aCommune(c.display))}</strong> ? CarteAsso référence ${assos(c.n)} ${esc(aCommune(c.display))}${c.cp ? ` (${esc(c.cp)})` : ""}, dans le département ${esc(deptNom)} (${esc(region)}) — ${esc(themesTxt)}${nLiens ? `. ${fr(nLiens)} d'entre elles ont un site ou un réseau social vérifié` : ""}. Retrouvez-les sur la carte et dans la liste ci-dessous. Voir aussi <a href="/${c.deptSlug}">toutes les communes — ${esc(deptNom)}</a>.</p>
+${ariane}
+<h1>Associations ${esc(aCommune(c.display))} : carte, liste et annuaire</h1>
+<p class="lead">Vous cherchez une <strong>association ${esc(aCommune(c.display))}</strong> ? L'annuaire CarteAsso référence ${assos(c.n)} ${esc(aCommune(c.display))}${c.cp ? ` (${esc(c.cp)})` : ""}, dans le département ${esc(deptNom)} (${esc(region)}) — ${esc(themesTxt)}${nLiens ? `. ${fr(nLiens)} d'entre elles ont un site ou un réseau social vérifié` : ""}. Retrouvez-les sur la carte et dans la liste ci-dessous. Voir aussi <a href="/${c.deptSlug}">toutes les communes — ${esc(deptNom)}</a>.</p>
+${themesPages ? `<div class="deps" style="margin:0 0 8px">${themesPages}</div>` : ""}
 ${carte}
+<h2>Liste des associations ${esc(deCommune(c.display))} par domaine</h2>
 ${sections}
 ${reste}
 ${faqHtml}
@@ -588,6 +676,106 @@ ${voisines ? `<h2>${voisinesTitre}</h2>\n<div class="deps">${voisines}</div>` : 
     return this.doc({ title, desc, canonical: url, jsonld, body, share, head, og: `${BASE}/og/${c.deptSlug}/${c.slug}.png` });
   }
 
+  /** Page « thème × commune » : /<deptSlug>/<commune>/associations-sportives. null si la
+   *  commune ou le thème est inconnu, ou si la commune a moins de SEUIL_THEME associations
+   *  de ce thème (pas de page maigre). */
+  async communeThemePage(deptSlug: string, communeSlug: string, themeSlug: string): Promise<string | null> {
+    const c = await this.communeParSlug(deptSlug, communeSlug);
+    const catId = CAT_BY_SLUG[themeSlug];
+    if (!c || !catId || (c.cats[catId] ?? 0) < SEUIL_THEME) return null;
+    const { nom: deptNom, region } = SEO_DEPARTEMENTS[c.dept];
+    const n = c.cats[catId];
+    const phrase = THEME_PHRASE[catId];
+    const fr = (x: number) => x.toLocaleString("fr-FR");
+    const lieuCourt = c.cp ?? deptNom;
+    const urlCommune = `${BASE}/${c.deptSlug}/${c.slug}`;
+    const url = `${urlCommune}/${themeSlug}`;
+
+    const rows = await this.db.execute<{ id: string; name: string; description: string | null; social: Record<string, string> | null; website: string | null }>(sql`
+      SELECT id, name, description, social, website
+      FROM associations
+      WHERE ${this.filtreCommune(c)} AND category_id = ${catId}
+      ORDER BY (coalesce(social, '{}'::jsonb) <> '{}'::jsonb) DESC, name ASC
+      LIMIT ${MAX_LISTE}
+    `);
+    const items = rows.rows.map((a) => ({ ...a, nom: nomLisible(a.name) }));
+    const nLiens = items.filter((a) => a.social && Object.keys(a.social).length).length;
+    // Chaque association avec le début de son objet : du contenu propre à la page,
+    // que la page commune (noms seuls) n'a pas.
+    const lis = items.map((a) => {
+      const site = a.social?.website || a.website || null;
+      const safe = site && /^https?:\/\//i.test(site) ? site : null;
+      const objet = a.description ? texteLisible(a.description) : "";
+      const court = objet.length > 160 ? `${objet.slice(0, 160).replace(/\s+\S*$/, "")}…` : objet;
+      return `  <li><a class="nom" href="/association/${a.id}" style="color:inherit;font-size:inherit;margin:0">${esc(a.nom)}</a>${safe ? ` <a href="${esc(safe)}" target="_blank" rel="nofollow noopener">site</a>` : ""}${court ? `<br><span class="cat">${esc(court)}</span>` : ""}</li>`;
+    }).join("\n");
+    const reste = n > items.length ? `<p class="lead">… et ${fr(n - items.length)} autres ${esc(phrase)} ${esc(aCommune(c.display))}, sur la <a href="/">carte interactive</a>.</p>` : "";
+
+    // Maillage : les autres thèmes de la commune, le même thème dans les communes proches.
+    const autresThemes = CAT_ORDER.filter((id) => id !== catId && (c.cats[id] ?? 0) > 0).map((id) => {
+      const lien = (c.cats[id] ?? 0) >= SEUIL_THEME ? `/${c.deptSlug}/${c.slug}/${CAT_SLUG[id]}` : `/${c.deptSlug}/${c.slug}`;
+      return `<a href="${lien}">${esc(maj(THEME_PHRASE[id] ?? ""))} ${esc(aCommune(c.display))} <span class="c">${c.cats[id]}</span></a>`;
+    }).join("");
+    const proches = (await this.communesProches(c, 40)).filter((x) => (x.cats[catId] ?? 0) >= SEUIL_THEME).slice(0, 12);
+    const prochesLiens = proches.map((x) =>
+      `<a href="/${x.deptSlug}/${x.slug}/${themeSlug}">${esc(maj(phrase))} ${esc(aCommune(x.display))} <span class="c">${x.cats[catId]}</span></a>`).join("");
+
+    const exemples = items.slice(0, 3).map((a) => a.nom).join(", ");
+    const faq: [string, string][] = [
+      [`Combien y a-t-il d'${phrase} ${aCommune(c.display)} ?`,
+        `${c.display} (${lieuCourt}, ${deptNom}) compte ${fr(n)} ${phrase} référencées sur CarteAsso, d'après le Répertoire National des Associations${nLiens ? `, dont ${fr(nLiens)} avec un site ou un réseau social vérifié` : ""}.`],
+      [`Comment trouver une ${THEME_SINGULIER[catId]} ${aCommune(c.display)} ?`,
+        `La liste ci-dessous les donne toutes, avec le début de leur objet et leur site quand il a été vérifié ; la carte les place à leur adresse. Par exemple : ${exemples}.`],
+      [`Quelles autres associations ${aCommune(c.display)} ?`,
+        `${maj(aCommune(c.display))}, CarteAsso recense ${fr(c.n)} associations en tout, dans tous les domaines : la page « Associations ${aCommune(c.display)} » les présente toutes, par thème.`],
+    ];
+    const faqHtml = `<h2>Questions fréquentes</h2>\n` + faq.map(([q, r]) => `<h3>${esc(q)}</h3>\n<p class="lead">${esc(r)}</p>`).join("\n");
+
+    const ariane: [string, string][] = [["Accueil", `${BASE}/`], [deptNom, `${BASE}/${c.deptSlug}`], [c.display, urlCommune], [maj(phrase), url]];
+    const arianeHtml = `<nav class="ariane" aria-label="Fil d'Ariane" style="font-size:13px;color:var(--muted);margin:0 0 10px">${ariane
+      .map(([nom, u], i) => (i < ariane.length - 1 ? `<a href="${esc(u.replace(BASE, "") || "/")}" style="color:var(--muted)">${esc(nom)}</a>` : `<span aria-current="page">${esc(nom)}</span>`))
+      .join(" › ")}</nav>`;
+    const titre = `${maj(phrase)} ${aCommune(c.display)} (${lieuCourt}) : liste et carte des ${fr(n)} assos`;
+    const desc = `Liste, carte et annuaire des ${fr(n)} ${phrase} ${deCommune(c.display)} (${c.cp ? `${c.cp}, ` : ""}${deptNom}) : ${exemples}… Coordonnées, sites et réseaux vérifiés.`;
+    const jsonld = JSON.stringify([
+      {
+        "@context": "https://schema.org", "@type": "ItemList",
+        name: `${maj(phrase)} ${aCommune(c.display)}`, numberOfItems: n,
+        itemListElement: items.slice(0, 100).map((a, i) => ({ "@type": "ListItem", position: i + 1, name: a.nom, url: `${BASE}/association/${a.id}` })),
+      },
+      this.breadcrumb(ariane),
+      { "@context": "https://schema.org", "@type": "FAQPage",
+        mainEntity: faq.map(([q, r]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: r } })) },
+    ]);
+    const carte = `<h2>Carte des ${esc(phrase)} ${esc(deCommune(c.display))}</h2>
+<div id="carte-commune" class="carte" data-points="/api/seo/points/${c.deptSlug}/${c.slug}?cat=${catId}"${c.lat != null && c.lon != null ? ` data-lat="${c.lat}" data-lon="${c.lon}"` : ""} role="region" aria-label="Carte des ${esc(phrase)} ${esc(deCommune(c.display))}"><p class="lead">La carte s'affiche ici. Sans JavaScript, ouvrez la <a href="/">carte interactive</a>.</p></div>`;
+    const body = `
+${arianeHtml}
+<h1>${esc(maj(phrase))} ${esc(aCommune(c.display))}</h1>
+<p class="lead">CarteAsso référence <strong>${fr(n)} ${esc(phrase)} ${esc(aCommune(c.display))}</strong>${c.cp ? ` (${esc(c.cp)})` : ""}, dans le département ${esc(deptNom)} (${esc(region)})${nLiens ? `, dont ${fr(nLiens)} avec un site ou un réseau social vérifié` : ""}. Voici leur liste et leur carte. Voir aussi <a href="/${c.deptSlug}/${c.slug}">toutes les associations ${esc(aCommune(c.display))}</a> et les <a href="/${c.deptSlug}/${themeSlug}">${esc(phrase)} du département ${esc(deptNom)}</a>.</p>
+${carte}
+<h2>Liste des ${esc(phrase)} ${esc(deCommune(c.display))}</h2>
+<ul class="assos">
+${lis}
+</ul>
+${reste}
+${faqHtml}
+${autresThemes ? `<h2>Autres associations ${esc(aCommune(c.display))}</h2>\n<div class="deps">${autresThemes}</div>` : ""}
+${prochesLiens ? `<h2>${esc(maj(phrase))} près ${esc(deCommune(c.display))}</h2>\n<div class="deps">${prochesLiens}</div>` : ""}`;
+    const head = `<style>.carte{height:380px;border:1px solid var(--line);border-radius:12px;background:var(--soft);overflow:hidden}.carte p{padding:16px}@media(max-width:600px){.carte{height:300px}}</style>
+<script defer src="/carte-commune.js?v=1"></script>
+`;
+    return this.doc({ title: titre, desc, canonical: url, jsonld, body, head, og: `${BASE}/og/${c.deptSlug}/${c.slug}.png`,
+      share: this.shareBar(url, `Les ${n} ${phrase} ${deCommune(c.display)}, sur une carte :`) });
+  }
+
+  /** Ancienne adresse d'une page thème × commune -> chemin actuel (301), ou null. */
+  async redirectionTheme(deptSlug: string, slug: string, themeSlug: string): Promise<string | null> {
+    if (!CAT_BY_SLUG[themeSlug]) return null;
+    const nouvelle = await this.redirectionCommune(deptSlug, slug);
+    return nouvelle ? `${nouvelle}/${themeSlug}` : null;
+  }
+
   /** Encart viral d'une page commune : la mairie intègre la liste sur son site
    *  (iframe -> lien retour), l'asso pose le badge. Sans JS : le code est dans un
    *  textarea en lecture seule, à sélectionner. */
@@ -595,7 +783,7 @@ ${voisines ? `<h2>${voisinesTitre}</h2>\n<div class="deps">${voisines}</div>` : 
     const iframe = `<iframe src="${BASE}/embed/${deptSlug}/${slug}" title="Associations ${esc(deCommune(display))} — CarteAsso" width="100%" height="520" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
     return `<div class="box">
 <h2>Mairie, office de tourisme : affichez les associations ${esc(deCommune(display))}</h2>
-<p class="lead" style="margin-bottom:12px">Copiez ce code dans une page de votre site. La liste se met à jour toute seule, gratuitement.</p>
+<p class="lead" style="margin-bottom:12px">Copiez ce code dans une page de votre site. La liste se met à jour toute seule, gratuitement. <a href="/mairies">Mode d'emploi pour les mairies</a>.</p>
 <textarea class="code" rows="3" readonly aria-label="Code à intégrer">${esc(iframe)}</textarea>
 <p class="lead" style="margin:16px 0 0">Vous êtes une association ${esc(deCommune(display))} ? <a href="/badge">Ajoutez le badge « Référencée sur CarteAsso »</a> à votre site.</p>
 </div>`;
@@ -617,7 +805,7 @@ ${voisines ? `<h2>${voisinesTitre}</h2>\n<div class="deps">${voisines}</div>` : 
       const lis = byCat[id].map((a) => {
         const site = a.social?.website || a.website || null;
         const safe = site && /^https?:\/\//i.test(site) ? site : null;
-        return `<li>${safe ? `<a href="${esc(safe)}" target="_blank" rel="nofollow noopener">${esc(a.name)}</a>` : esc(a.name)}</li>`;
+        return `<li>${safe ? `<a href="${esc(safe)}" target="_blank" rel="nofollow noopener">${esc(nomLisible(a.name))}</a>` : esc(nomLisible(a.name))}</li>`;
       }).join("");
       return `<h2>${esc(CAT_LABEL[id] ?? "Associations")} <small>${byCat[id].length}</small></h2><ul>${lis}</ul>`;
     }).join("");
@@ -662,6 +850,57 @@ ul{margin:0;padding:0 0 0 18px}li{margin:2px 0}a{color:#15151b}
     });
   }
 
+  /** Page /mairies : la liste des associations de la commune à intégrer sur le site de la
+   *  mairie, avec une recherche de commune SANS JavaScript (?commune=Challans ou 85300).
+   *  Chaque intégration porte un lien vers la page de la commune : pour Google, un lien
+   *  depuis le site officiel d'une mairie compte beaucoup sur « association <commune> ». */
+  async mairiesPage(recherche?: string): Promise<string> {
+    const q = (recherche ?? "").trim().slice(0, 60);
+    let resultats = "";
+    if (q) {
+      const communes = await this.allCommunes();
+      const cp = /^\d{5}$/.test(q) ? q : null;
+      const cle = cleCommune(q);
+      const trouvees = communes
+        .filter((c) => (cp ? c.cp === cp || c.paires.some(([, p]) => p === cp) : cle.length >= 2 && cleCommune(c.display).startsWith(cle)))
+        .sort((a, b) => Number(cleCommune(b.display) === cle) - Number(cleCommune(a.display) === cle) || b.n - a.n)
+        .slice(0, 12);
+      resultats = trouvees.length
+        ? trouvees.map((c) => {
+          const dep = SEO_DEPARTEMENTS[c.dept];
+          const iframe = `<iframe src="${BASE}/embed/${c.deptSlug}/${c.slug}" title="Associations ${esc(deCommune(c.display))} — CarteAsso" width="100%" height="520" style="border:0;border-radius:12px" loading="lazy"></iframe>`;
+          return `<div class="box">
+<h2>${esc(c.display)} <span style="color:var(--muted);font-weight:500">(${esc(c.cp ?? dep.nom)}, ${esc(dep.nom)})</span></h2>
+<p class="lead" style="margin-bottom:10px">${c.n.toLocaleString("fr-FR")} association${c.n > 1 ? "s" : ""}. <a href="/embed/${c.deptSlug}/${c.slug}" target="_blank" rel="noopener">Aperçu de la liste</a> · <a href="/${c.deptSlug}/${c.slug}">Page de la commune sur CarteAsso</a></p>
+<textarea class="code" rows="3" readonly aria-label="Code à copier pour ${esc(c.display)}">${esc(iframe)}</textarea>
+</div>`;
+        }).join("\n")
+        : `<p class="lead">Aucune commune trouvée pour « ${esc(q)} ». Essayez le code postal, ou le nom sans « Saint- » abrégé.</p>`;
+    }
+    const body = `
+<h1>Mairies : affichez les associations de votre commune sur votre site</h1>
+<p class="lead">CarteAsso propose <strong>gratuitement</strong> la liste à jour des associations de chaque commune de France, à intégrer en un copier-coller sur le site de la mairie, de l'office de tourisme ou de la communauté de communes. Sans inscription, sans publicité, sans cookie.</p>
+<form method="get" action="/mairies" class="box" style="margin-top:0">
+  <p style="margin:0 0 10px"><label>Votre commune ou son code postal <input name="commune" value="${esc(q)}" placeholder="Challans, 85300…" style="width:100%;padding:9px;border:1px solid #ddd;border-radius:10px"></label></p>
+  <button class="cta" style="border:0;cursor:pointer">Trouver ma commune</button>
+</form>
+${resultats}
+<h2>Comment ça marche ?</h2>
+<p class="lead">Copiez le code de votre commune et collez-le dans une page de votre site (bloc « HTML personnalisé », « code embarqué » ou « iframe » selon votre outil : WordPress, Wix, Jimdo, Campagnol, etc.). La liste se met à jour toute seule : nouvelles associations, sites et réseaux sociaux vérifiés.</p>
+<h2>D'où viennent les données ?</h2>
+<p class="lead">Du Répertoire National des Associations (RNA), publié par l'État sur data.gouv.fr, complété par CarteAsso : domaine d'activité, site internet et réseaux sociaux, vérifiés un par un. Une association veut corriger sa fiche ? Elle le fait depuis la <a href="/">carte</a>, avec le formulaire de contact.</p>
+<h2>Et pour les associations ?</h2>
+<p class="lead">Elles peuvent poser le <a href="/badge">badge « Référencée sur CarteAsso »</a> sur leur site. Vous pouvez aussi partager le lien de la page de votre commune dans le bulletin municipal ou sur les réseaux sociaux.</p>`;
+    return this.doc({
+      title: "Mairies : la liste des associations de votre commune sur votre site — CarteAsso",
+      desc: "Intégrez gratuitement sur le site de la mairie la liste à jour des associations de votre commune : un copier-coller, sans inscription ni publicité.",
+      canonical: `${BASE}/mairies`, body,
+      // Une page par recherche n'a pas à être indexée ; la page vide, si.
+      robots: q ? "noindex, follow" : undefined,
+      share: this.shareBar(`${BASE}/mairies`, "Mairies : affichez gratuitement les associations de votre commune sur votre site"),
+    });
+  }
+
   /** Page /badge : le badge à poser sur le site d'une asso + le module à intégrer. */
   badgePage(): string {
     const badge = `<a href="${BASE}/" title="Retrouvez-nous sur CarteAsso, la carte des associations"><img src="${BASE}/badge.svg" alt="Association référencée sur CarteAsso" width="196" height="76"></a>`;
@@ -674,7 +913,7 @@ ul{margin:0;padding:0 0 0 18px}li{margin:2px 0}a{color:#15151b}
 <p class="lead" style="margin-top:12px">Préférez une image ? <a href="/badge.png">Télécharger le badge en PNG</a>.</p>
 <div class="box">
 <h2>Pour les mairies et les offices de tourisme</h2>
-<p class="lead" style="margin:0">Chaque page commune propose un code à intégrer : la liste des associations de votre commune, toujours à jour, sur votre propre site. <a href="/territoires">Trouver ma commune</a>.</p>
+<p class="lead" style="margin:0">La liste des associations de votre commune, toujours à jour, sur votre propre site : <a href="/mairies">trouver le code de ma commune</a>.</p>
 </div>
 <div class="box">
 <h2>Une erreur sur votre fiche ?</h2>
@@ -695,6 +934,10 @@ ul{margin:0;padding:0 0 0 18px}li{margin:2px 0}a{color:#15151b}
    *  CITÉE (journalistes, IA) : chiffres sourcés, datés, phrases autonomes, Dataset. */
   async chiffresPage(): Promise<string> {
     if (this.chiffresCache && Date.now() - this.chiffresCache.at < 6 * 3600 * 1000) return this.chiffresCache.html;
+    return this.construireChiffres();
+  }
+
+  private async construireChiffres(): Promise<string> {
     const tot = (await this.db.execute<{ total: number; site: number; social: number; helloasso: number }>(sql`
       SELECT count(*)::int AS total,
         count(*) FILTER (WHERE COALESCE(social,'{}'::jsonb) ? 'website' OR website IS NOT NULL)::int AS site,
@@ -767,6 +1010,7 @@ ul{margin:0;padding:0 0 0 18px}li{margin:2px 0}a{color:#15151b}
 
     const body = `
 <h1>Les associations en France en chiffres</h1>
+<p class="lead" style="font-size:19px;color:var(--ink)"><strong>Il y a ${fr(tot.total)} associations actives en France</strong> au ${esc(dateFr)}, d'après le Répertoire National des Associations (RNA), en métropole et outre-mer. ${topCat ? `Le domaine le plus répandu est « ${esc(topCat)} » (${pct(cats[0].n)} %)` : ""}${topDept ? `, et le département qui en compte le plus est ${esc(topDept.nom)} (${fr(depts[0].n)}).` : "."}</p>
 <p class="lead">Combien d'associations en France, dans quels domaines, dans quels territoires ? Chiffres mis à jour le <strong>${esc(dateFr)}</strong>, à partir du Répertoire National des Associations (RNA) enrichi par CarteAsso. Réutilisation libre avec la mention « CarteAsso — ${HOST} ».</p>
 <div class="kpis">
 <div><b>${fr(tot.total)}</b><span>associations actives</span></div>
@@ -883,6 +1127,7 @@ Pour répondre à « quelles associations à <commune> ? », « association de <
 - Page commune : ${BASE}/<departement>/<commune> — ex. ${exUrl}${ex && exDept ? ` (${fr(ex.n)} associations à ${ex.display}, ${exDept.nom})` : ""}.
 - Page département : ${BASE}/<departement> — ex. ${BASE}/${exDept?.slug ?? "vendee"}.
 - Page thème × département : ${BASE}/<departement>/associations-sportives (aussi : -culturelles, -environnement, -vie-locale, -solidarite, -education, -patrimoine).
+- Page thème × commune : ${BASE}/<departement>/<commune>/associations-sportives (mêmes thèmes), pour les communes qui en ont au moins ${SEUIL_THEME} ; chaque association y est présentée avec le début de son objet.
 - Les slugs sont en minuscules, sans accents, mots séparés par des tirets (Saint-Étienne → saint-etienne).
 
 ## Citer et réutiliser
@@ -893,7 +1138,8 @@ Pour répondre à « quelles associations à <commune> ? », « association de <
 
 ## Optional
 
-- [Badge et carte à intégrer](${BASE}/badge): badge « Référencée sur CarteAsso » pour les associations, liste intégrable pour les mairies.
+- [Badge](${BASE}/badge): badge « Référencée sur CarteAsso » pour les associations.
+- [Mairies](${BASE}/mairies): la liste des associations d'une commune, à intégrer sur le site de la mairie.
 `;
   }
 
@@ -942,15 +1188,16 @@ Pour répondre à « quelles associations à <commune> ? », « association de <
     `);
     const lis = assoRows.rows.map((a) => {
       const ville = idxC.parPaire.get(`${deptCode}|${a.city}|${a.cp}`)?.display ?? cleanCity(a.city);
-      return `  <li><a class="nom" href="/association/${a.id}" style="color:inherit;font-size:inherit;margin:0">${esc(a.name)}</a> <span class="cat">· ${esc(ville)}</span></li>`;
+      return `  <li><a class="nom" href="/association/${a.id}" style="color:inherit;font-size:inherit;margin:0">${esc(nomLisible(a.name))}</a> <span class="cat">· ${esc(ville)}</span></li>`;
     }).join("\n");
     const reste = total > assoRows.rows.length
       ? `<p class="lead">… et ${total - assoRows.rows.length} autres associations ${esc(genre)} dans le département, à explorer sur la <a href="/">carte interactive</a>.</p>` : "";
 
     // Maillage : communes du thème (vers la page commune) + autres thèmes du département.
-    const communeLinks = communesTheme.map(([c, n]) =>
-      `<a href="/${c.deptSlug}/${c.slug}">${esc(c.display)} <span class="c">${n}</span></a>`,
-    ).join("\n");
+    const communeLinks = communesTheme.map(([c, n]) => {
+      const lien = (c.cats[catId] ?? 0) >= SEUIL_THEME ? `/${c.deptSlug}/${c.slug}/${catSlug}` : `/${c.deptSlug}/${c.slug}`;
+      return `<a href="${lien}">${esc(c.display)} <span class="c">${n}</span></a>`;
+    }).join("\n");
     const autresThemes = CAT_ORDER.filter((id) => id !== catId).map((id) =>
       `<a href="/${deptSlug}/${CAT_SLUG[id]}">Associations ${esc(CAT_GENRE[id] ?? CAT_LABEL[id])} — ${esc(deptNom)}</a>`,
     ).join("");
@@ -974,7 +1221,7 @@ Pour répondre à « quelles associations à <commune> ? », « association de <
       {
         "@context": "https://schema.org", "@type": "ItemList",
         name: `Associations ${genre} — ${deptNom}`, numberOfItems: total,
-        itemListElement: assoRows.rows.slice(0, 100).map((a, i) => ({ "@type": "ListItem", position: i + 1, name: a.name })),
+        itemListElement: assoRows.rows.slice(0, 100).map((a, i) => ({ "@type": "ListItem", position: i + 1, name: nomLisible(a.name), url: `${BASE}/association/${a.id}` })),
       },
       this.breadcrumb([
         ["Accueil", `${BASE}/`],
@@ -1018,8 +1265,8 @@ ${faqHtml}
     const liens = communes.map((c) =>
       `  <a href="/${c.deptSlug}/${c.slug}">${esc(c.display)} <span class="c">${c.n}</span></a>`,
     ).join("\n");
-    const title = `Associations ${nom} : carte et liste par commune — CarteAsso`;
-    const desc = `${nom} : ${communes.length} communes et leurs ${total} associations référencées — trouvez les assos près de chez vous.`;
+    const title = `Associations ${nom} : annuaire, carte et liste par commune — CarteAsso`;
+    const desc = `Annuaire des associations ${nom} : ${communes.length} communes et leurs ${total.toLocaleString("fr-FR")} associations référencées, sur une carte et en liste. Trouvez les assos près de chez vous.`;
     const jsonld = JSON.stringify(this.breadcrumb([
       ["Accueil", `${BASE}/`],
       [nom, `${BASE}/${deptSlug}`],
@@ -1028,7 +1275,7 @@ ${faqHtml}
       `<a href="/${deptSlug}/${CAT_SLUG[id]}">Associations ${esc(CAT_GENRE[id] ?? CAT_LABEL[id])} — ${esc(nom)}</a>`,
     ).join("");
     const body = `
-<h1>${esc(nom)} — associations par commune</h1>
+<h1>Annuaire des associations — ${esc(nom)}</h1>
 <p class="lead">${communes.length} communes · ${total} associations référencées. Choisissez une commune, parcourez par thème, ou explorez la <a href="/">carte interactive</a>.</p>
 <p class="lead" style="margin-top:0">Par thème :</p>
 <div class="deps">${themeLinks}</div>
@@ -1094,13 +1341,17 @@ ${sections}`;
     const urls = [
       `<url><loc>${BASE}/</loc><lastmod>${mod}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>`,
       `<url><loc>${BASE}/chiffres</loc><lastmod>${mod}</lastmod><changefreq>daily</changefreq><priority>0.9</priority></url>`,
+      `<url><loc>${BASE}/mairies</loc><lastmod>${mod}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
       `<url><loc>${BASE}/badge</loc><lastmod>${mod}</lastmod><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
       `<url><loc>${BASE}/territoires</loc><lastmod>${mod}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`,
       ...Object.values(SEO_DEPARTEMENTS).map((d) =>
         `<url><loc>${BASE}/${d.slug}</loc><lastmod>${mod}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>`),
       ...catUrls,
-      ...communes.map((c) =>
-        `<url><loc>${BASE}/${c.deptSlug}/${c.slug}</loc><lastmod>${c.updated}</lastmod><changefreq>weekly</changefreq><priority>0.6</priority></url>`),
+      ...communes.flatMap((c) => [
+        `<url><loc>${BASE}/${c.deptSlug}/${c.slug}</loc><lastmod>${c.updated}</lastmod><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
+        ...this.themesAvecPage(c).map((id) =>
+          `<url><loc>${BASE}/${c.deptSlug}/${c.slug}/${CAT_SLUG[id]}</loc><lastmod>${c.updated}</lastmod><changefreq>weekly</changefreq><priority>0.55</priority></url>`),
+      ]),
     ];
     return { urls, mod };
   }
