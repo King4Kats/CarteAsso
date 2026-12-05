@@ -202,7 +202,10 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
             <a className="btn btn-sm" style={navLink} href="#choisir">Choisir un territoire</a>
             <button className="btn btn-sm" style={navLink} onClick={() => setModal("recenser")}>Référencer mon asso</button>
             <a className="btn btn-sm" style={navLink} href="#stats">Les données</a>
-            <a className="btn btn-sm" style={navLink} href="/mairies">Mairies</a>
+            {/* Deux portes d'entrée (05/12/2026) : la mairie intègre la carte de sa commune,
+                l'association pose le badge (pages générées par l'API). */}
+            <a className="btn btn-sm" style={navLink} href="/mairies">Vous êtes une mairie ?</a>
+            <a className="btn btn-sm" style={navLink} href="/badge">Vous êtes une association ?</a>
             <a className="btn btn-sm" style={navLink} href="#quarantaine">Trier les liens</a>
             <a className="btn btn-accent btn-sm" href="#dons" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <Icon name="heart" size={14} stroke={2.4} /> Soutenir
@@ -238,7 +241,9 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
                     href="#stats" onClick={() => setMenuOpen(false)}>Les données</a>
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
-                    href="/mairies">Mairies : la carte sur votre site</a>
+                    href="/mairies">Vous êtes une mairie ?</a>
+                  <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
+                    href="/badge">Vous êtes une association ?</a>
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
                     href="#quarantaine" onClick={() => setMenuOpen(false)}>Trier les liens</a>
                   <a className="btn btn-accent btn-sm" href="#dons" onClick={() => setMenuOpen(false)}
@@ -718,10 +723,10 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
           Les associations en chiffres
         </a>
         <a href="/badge" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
-          Badge pour votre asso
+          Vous êtes une association ? Le badge
         </a>
         <a href="/mairies" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
-          Mairies : la carte de votre commune sur votre site
+          Vous êtes une mairie ? La carte sur votre site
         </a>
         {/* Pages juridiques obligatoires, rendues par l'API (comme /chiffres). */}
         <a href="/mentions-legales" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
