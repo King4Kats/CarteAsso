@@ -124,13 +124,11 @@ export class StatsService implements OnModuleInit {
 
   // Reliquat de travail ("fiches à faire", mêmes conditions que target_dept.py /
   // discover_targeted.py) PAR département, en UNE requête groupée.
-  private async deptWorkload(): Promise<Map<string, number>> {
+  private async deptWorkload(): Promise<Map<string, { reste: number; total: number }>> {
     const codes = DEPT_ORDER.map(([c]) => `'${c}'`).join(", ");
-    const rows = await this.db.execute<{ department: string; inwork: number }>(
+    const rows = await this.db.execute<{ department: string; inwork: number; total: number }>(
       sql.raw(`
-        SELECT department, count(*)::int AS inwork
-        FROM associations
-        WHERE department IN (${codes}) AND location IS NOT NULL AND (
+        SELECT department, count(*)::int AS total, count(*) FILTER (WHERE location IS NOT NULL AND (
           (meta->'discovery') IS NULL
           OR ((meta->>'fbTargetedAt') IS NULL AND NOT (COALESCE(social,'{}'::jsonb) ? 'facebook')
               AND NOT (COALESCE(meta->'discovery'->'socialCandidates','[]'::jsonb) @> '[{"platform":"facebook"}]'::jsonb))
@@ -139,12 +137,14 @@ export class StatsService implements OnModuleInit {
           OR ((meta->>'webTargetedAt') IS NULL AND NOT (COALESCE(social,'{}'::jsonb) ? 'website'))
           OR ((meta->>'helloassoCheckedAt') IS NULL AND NOT (COALESCE(social,'{}'::jsonb) ? 'helloasso')
               AND NOT (COALESCE(meta->'discovery'->'socialCandidates','[]'::jsonb) @> '[{"platform":"helloasso"}]'::jsonb))
-        )
+        ))::int AS inwork
+        FROM associations
+        WHERE department IN (${codes})
         GROUP BY department
       `),
     );
-    const m = new Map<string, number>();
-    for (const r of rows.rows) m.set(r.department, r.inwork);
+    const m = new Map<string, { reste: number; total: number }>();
+    for (const r of rows.rows) m.set(r.department, { reste: r.inwork, total: r.total });
     return m;
   }
 
@@ -187,25 +187,30 @@ export class StatsService implements OnModuleInit {
 
   private async activeDept(): Promise<{ code: string; nom: string; next: string; done: string[] }> {
     const [work, enDirect] = await Promise.all([this.deptWorkload(), this.deptEnDirect()]);
-    const remaining = (c: string) => work.get(c) ?? 0;
+    // Encore du travail = un reliquat au-dessus de la tolérance, qui grandit avec le
+    // département : 50 fiches, ou 1 % des fiches si c'est plus (voir RESIDU_TOLERE).
+    const aFaire = (c: string) => {
+      const w = work.get(c);
+      return !!w && w.reste > Math.max(RESIDU_TOLERE, w.total * RESIDU_TOLERE_PART);
+    };
     // Terminés = TOUS les dépts sous le seuil (indépendamment de leur position dans l'ordre).
-    const done = DEPT_ORDER.filter(([c]) => remaining(c) <= RESIDU_TOLERE).map(([c]) => c);
+    const done = DEPT_ORDER.filter(([c]) => !aFaire(c)).map(([c]) => c);
     // En priorité : là où la recherche tourne en ce moment. Sinon (runner arrêté), l'ancien
     // calcul : 1er département de l'ordre qui a encore du travail.
     const iDirect = enDirect ? DEPT_ORDER.findIndex(([c]) => c === enDirect) : -1;
     if (iDirect !== -1) {
       const [code, nom] = DEPT_ORDER[iDirect];
-      const suivant = DEPT_ORDER.find(([c], i) => i > iDirect && remaining(c) > RESIDU_TOLERE);
+      const suivant = DEPT_ORDER.find(([c], i) => i > iDirect && aFaire(c));
       return { code, nom, next: suivant?.[1] ?? "—", done: done.filter((c) => c !== code) };
     }
     // Actif = 1er dépt de l'ordre avec un VRAI reste de travail (> seuil) = le front réel.
-    const idx = DEPT_ORDER.findIndex(([c]) => remaining(c) > RESIDU_TOLERE);
+    const idx = DEPT_ORDER.findIndex(([c]) => aFaire(c));
     if (idx === -1) {
       const last = DEPT_ORDER[DEPT_ORDER.length - 1];
       return { code: last[0], nom: last[1], next: "—", done: DEPT_ORDER.slice(0, -1).map((d) => d[0]) };
     }
     const [code, nom] = DEPT_ORDER[idx];
-    const nextEntry = DEPT_ORDER.find(([c], i) => i > idx && remaining(c) > RESIDU_TOLERE);
+    const nextEntry = DEPT_ORDER.find(([c], i) => i > idx && aFaire(c));
     return { code, nom, next: nextEntry?.[1] ?? "—", done };
   }
 
@@ -329,6 +334,10 @@ const DEPT_ORDER: [string, string][] = [
 // (recherche DDG échouée sans marqueur) sans figer l'affichage. Un département réellement
 // en cours a des centaines/milliers de fiches restantes, très au-dessus de ce seuil.
 const RESIDU_TOLERE = 50;
+// … ou 1 % des fiches du département si c'est plus. Avec 50 fixes, les gros départements
+// restaient bleus pour rien : le 05/12/2026, la Loire-Atlantique (67 fiches bloquées sur
+// 37 261), le Maine-et-Loire (104), la Sarthe (124), le Calvados (94), l'Eure (53).
+const RESIDU_TOLERE_PART = 0.01;
 
 // Plateformes suivies par les passes ciblées (mêmes marqueurs/conditions que
 // discover_targeted.py et progress.py). `social: true` = passe réseau social.
