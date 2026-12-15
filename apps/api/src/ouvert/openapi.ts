@@ -24,7 +24,7 @@ export function openapi(base: string): object {
       helloasso: nullable("string"),
       email: nullable("string"),
       telephone: nullable("string"),
-      numero_rna: nullable("string", "Numéro au Répertoire National des Associations (W…)."),
+      numero_rna: nullable("string", "Numéro au Répertoire National des Associations (W…) ; en Alsace-Moselle, numéro au registre des associations (A…, portail AMALIA)."),
       url: { type: "string", format: "uri", description: "Fiche de l'association sur CarteAsso (à citer)." },
     },
   };

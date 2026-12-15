@@ -632,7 +632,7 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
           )}
 
           <p style={{ fontSize: 13, color: "var(--muted)", marginTop: 32, fontStyle: "italic" }}>
-            Données mises à jour en continu · Source : RNA © Ministère de l'Intérieur · {dataStats?.total?.toLocaleString("fr-FR") ?? "…"} associations indexées
+            Données mises à jour en continu · Sources : RNA © Ministère de l'Intérieur, registre des associations d'Alsace-Moselle © EPELFI · {dataStats?.total?.toLocaleString("fr-FR") ?? "…"} associations indexées
           </p>
 
           {/* Bouton -> popup détail par TERRITOIRE (recherche + tri, tient 100+ départements). */}
@@ -754,7 +754,7 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
         {/* Licences des données (distinctes de la licence du code, PolyForm Noncommercial) :
             RNA + enrichissements CarteAsso = Licence Ouverte 2.0 ; fond de carte = ODbL. */}
         <p style={{ fontSize: 13, color: "var(--muted)", margin: 0, lineHeight: 1.5 }}>
-          Données&nbsp;: RNA © Ministère de l'Intérieur et enrichissements CarteAsso, sous{" "}
+          Données&nbsp;: RNA © Ministère de l'Intérieur, registre des associations d'Alsace-Moselle © EPELFI et enrichissements CarteAsso, sous{" "}
           <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/" target="_blank" rel="noopener noreferrer license"
             style={{ color: "var(--muted)", fontWeight: 600 }}>
             Licence Ouverte 2.0

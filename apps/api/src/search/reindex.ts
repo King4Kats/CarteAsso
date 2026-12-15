@@ -29,9 +29,25 @@ async function main(): Promise<void> {
     synonyms: SEARCH_SYNONYMS,
   });
 
-  // Purge l'index pour ne pas garder de documents supprimés (Meili ne fait pas
-  // de diff : on repart propre). Les tâches Meili sont traitées dans l'ordre.
-  await index.deleteAllDocuments();
+  // `--department 67` : réindexation PARTIELLE d'un seul département (après un import du
+  // registre d'Alsace-Moselle, par exemple) : on n'efface pas l'index, on remplace les fiches
+  // publiées du département et on retire celles qui ne le sont plus. Sans option : tout.
+  const argDept = process.argv.indexOf("--department");
+  const department = argDept >= 0 ? process.argv[argDept + 1] : null;
+  if (department) {
+    const { rows } = await pool.query<{ id: string }>(
+      `SELECT id FROM associations WHERE department = $1 AND status <> 'published'`,
+      [department],
+    );
+    if (rows.length > 0) {
+      await index.deleteDocuments(rows.map((r) => r.id));
+      console.log(`🧹 ${rows.length} fiches non publiées du ${department} retirées de l'index`);
+    }
+  } else {
+    // Purge l'index pour ne pas garder de documents supprimés (Meili ne fait pas
+    // de diff : on repart propre). Les tâches Meili sont traitées dans l'ordre.
+    await index.deleteAllDocuments();
+  }
 
   // Lecture + envoi PAR LOTS (curseur sur id) : indispensable à l'échelle nationale
   // (~2 M fiches) — charger tout en mémoire d'un coup fait planter le process (OOM).
@@ -43,9 +59,10 @@ async function main(): Promise<void> {
       `SELECT id, name, category_id AS "categoryId", description, city, department, tags
          FROM associations
         WHERE status = 'published' AND id > $1::uuid
+          AND ($2::text IS NULL OR department = $2)
         ORDER BY id
         LIMIT ${BATCH}`,
-      [cursor],
+      [cursor, department],
     );
     if (rows.length === 0) break;
     cursor = rows[rows.length - 1].id;
@@ -59,7 +76,7 @@ async function main(): Promise<void> {
   }
 
   await pool.end();
-  console.log(`✅ Réindexation terminée (${total} documents envoyés)`);
+  console.log(`✅ Réindexation ${department ? `du ${department} ` : ""}terminée (${total} documents envoyés)`);
 }
 
 // Point d'entrée : on lance main(). Si une erreur survient, on l'affiche et on

@@ -38,12 +38,12 @@ export function mentionsBody(e: Editeur, host: string): string {
 <p>La mesure d'audience est hébergée chez <strong>Infomaniak Network SA</strong>, rue Eugène-Marziano 25, 1227 Les Acacias (Genève), Suisse (<a href="https://www.infomaniak.com/" rel="nofollow">infomaniak.com</a>).</p>
 
 <h2>Les informations publiées</h2>
-<p>Les fiches proviennent du <strong>Répertoire National des Associations</strong> (RNA), publié par le ministère de l'Intérieur sur <a href="https://www.data.gouv.fr/" rel="nofollow">data.gouv.fr</a> sous Licence Ouverte 2.0. Les sites web et réseaux sociaux sont recherchés automatiquement sur des pages publiques : ils peuvent contenir des erreurs.</p>
+<p>Les fiches proviennent du <strong>Répertoire National des Associations</strong> (RNA), publié par le ministère de l'Intérieur sur <a href="https://www.data.gouv.fr/" rel="nofollow">data.gouv.fr</a> sous Licence Ouverte 2.0, et, pour la Moselle, le Bas-Rhin et le Haut-Rhin, du <strong>registre des associations d'Alsace-Moselle</strong> (portail AMALIA), publié sur data.gouv.fr par l'EPELFI sous la même licence. Les sites web et réseaux sociaux sont recherchés automatiquement sur des pages publiques : ils peuvent contenir des erreurs.</p>
 <p>Votre association apparaît et vous voulez corriger ou retirer sa fiche ? Utilisez le lien « Déférencer une association » en bas de la <a href="/">page d'accueil</a>, ou écrivez à ${mail(e.email)}. Une fiche retirée n'est pas réintégrée lors des mises à jour suivantes.</p>
 
 <h2>Propriété intellectuelle et licences</h2>
 <ul>
-<li>Données des associations (RNA et enrichissements CarteAsso) : <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/" rel="license">Licence Ouverte 2.0</a>, réutilisation libre avec mention « CarteAsso — ${esc(host)} ».</li>
+<li>Données des associations (RNA, registre des associations d'Alsace-Moselle et enrichissements CarteAsso) : <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/" rel="license">Licence Ouverte 2.0</a>, réutilisation libre avec mention « CarteAsso — ${esc(host)} ».</li>
 <li>Fond de carte : © les contributeurs d'<a href="https://www.openstreetmap.org/copyright" rel="license">OpenStreetMap</a> (ODbL).</li>
 <li>Code source : <a href="https://github.com/King4Kats/CarteAsso/blob/main/LICENSE" rel="license">PolyForm Noncommercial</a>.</li>
 <li>Le nom et le logo CarteAsso appartiennent à l'éditeur.</li>

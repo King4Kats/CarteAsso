@@ -56,7 +56,7 @@ export const Association = z.object({
   needs: z.string().nullable().optional(),
   action: z.string().nullable().optional(),
   status: AssociationStatus,
-  source: z.enum(["manual", "rna"]),
+  source: z.enum(["manual", "rna", "amalia"]),
   /** Score qualité/fraîcheur calculé par le pipeline (0-100 + tier + flags). */
   qualityScore: z.object({
     score: z.number(),

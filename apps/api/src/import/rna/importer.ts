@@ -7,10 +7,10 @@
  * (chaque association est repérée par son rna_id).
  */
 import { pointValide } from "./coordonnees";
+import { geocodeBatch, geocodeOne } from "../geocodage";
 import * as fs from "node:fs";
 import * as zlib from "node:zlib";
 import { parse } from "csv-parse";
-import { parse as parseSync } from "csv-parse/sync";
 import { Pool } from "pg";
 import { getEnv } from "../../config/env";
 import {
@@ -91,91 +91,6 @@ function buildAddress(row: Record<string, string>): string {
 function isDissolved(row: Record<string, string>): boolean {
   const m = pick(row, "date_disso").match(/^(\d{4})-\d{2}-\d{2}/);
   return !!m && Number(m[1]) > 1900;
-}
-
-/** Met une valeur entre guillemets pour l'écrire sans risque dans un CSV (retours à la ligne et guillemets échappés). */
-function csvField(value: string): string {
-  const v = value.replace(/[\r\n]+/g, " ");
-  return `"${v.replace(/"/g, '""')}"`;
-}
-
-/** Géocodage unitaire (Base Adresse Nationale). */
-async function geocodeOne(
-  baseUrl: string,
-  query: string,
-  postalCode: string,
-): Promise<{ lng: number; lat: number } | null> {
-  if (!query) return null;
-  const url = new URL("/search/", baseUrl);
-  url.searchParams.set("q", query);
-  url.searchParams.set("limit", "1");
-  if (postalCode) url.searchParams.set("postcode", postalCode);
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      features?: Array<{ geometry: { coordinates: [number, number] } }>;
-    };
-    const f = data.features?.[0];
-    return f ? { lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] } : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Géocodage en masse via l'endpoint CSV de la BAN (/search/csv/).
- * Géocode tout un lot en une requête. Renvoie une Map seq → coordonnées.
- */
-async function geocodeBatch(
-  baseUrl: string,
-  rows: MappedRow[],
-): Promise<Map<number, { lng: number; lat: number }>> {
-  const out = new Map<number, { lng: number; lat: number }>();
-  const todo = rows.filter((r) => r.address && r.postalCode);
-  if (todo.length === 0) return out;
-
-  // On fabrique un mini-CSV (seq + adresse) à renvoyer à la BAN pour qu'elle géocode tout d'un coup.
-  const header = "seq,address,postcode,city";
-  const body = todo
-    .map((r) =>
-      [r.seq, csvField(r.address ?? ""), csvField(r.postalCode ?? ""), csvField(r.city ?? "")].join(
-        ",",
-      ),
-    )
-    .join("\n");
-  const csv = `${header}\n${body}\n`;
-
-  const form = new FormData();
-  form.append("data", new Blob([csv], { type: "text/csv" }), "in.csv");
-  form.append("columns", "address");
-  form.append("columns", "city");
-  form.append("postcode", "postcode");
-  form.append("result_columns", "latitude");
-  form.append("result_columns", "longitude");
-
-  try {
-    const res = await fetch(new URL("/search/csv/", baseUrl), {
-      method: "POST",
-      body: form,
-      signal: AbortSignal.timeout(180000),
-    });
-    if (!res.ok) return out;
-    const text = await res.text();
-    const recs = parseSync(text, {
-      columns: true,
-      relax_quotes: true,
-      skip_empty_lines: true,
-    }) as Array<Record<string, string>>;
-    for (const rec of recs) {
-      // Adresse non trouvée = colonnes vides : surtout pas Number("") (= 0, point (0,0)).
-      const p = pointValide(rec.latitude, rec.longitude);
-      if (p) out.set(Number(rec.seq), p);
-    }
-  } catch {
-    /* BAN indisponible : on renvoie ce qu'on a (rien). */
-  }
-  return out;
 }
 
 /**

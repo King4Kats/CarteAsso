@@ -38,7 +38,7 @@ fraîches et utiles.
 
 | Dossier | Rôle |
 |---|---|
-| `apps/api` | **API NestJS** (Drizzle/PostgreSQL, PostGIS, Meilisearch, import RNA). Sert les fiches, la recherche, l'agenda, le score qualité. |
+| `apps/api` | **API NestJS** (Drizzle/PostgreSQL, PostGIS, Meilisearch, imports RNA et registre d'Alsace-Moselle). Sert les fiches, la recherche, l'agenda, le score qualité. |
 | `apps/web` | **Front React + Vite** : carte Leaflet, recherche, fiche association (volet latéral), badge qualité, agenda à venir. |
 | `packages/shared` | Types & schémas Zod partagés API ↔ Web (catégories, `Association`, requêtes). |
 | `pipeline/` | **Pipeline d'enrichissement** (Python) : découverte, vérification LLM, nettoyage, score, agenda, liens morts. Voir [`pipeline/RUN.md`](pipeline/RUN.md). |
@@ -150,6 +150,7 @@ l'API. Elles relèvent chacune de leur propre licence :
 | Données | Source | Licence | Attribution attendue |
 |---------|--------|---------|----------------------|
 | Fiches associations (nom, objet, adresse, n° RNA, site déclaré) | [RNA — Ministère de l'Intérieur](https://www.data.gouv.fr/fr/datasets/repertoire-national-des-associations/) via data.gouv.fr | [Licence Ouverte 2.0 (Etalab)](https://www.etalab.gouv.fr/licence-ouverte-open-licence/) | « Ministère de l'Intérieur — RNA » |
+| Fiches des associations de Moselle, du Bas-Rhin et du Haut-Rhin (droit local, absentes du RNA) | [Registre des associations d'Alsace-Moselle — EPELFI](https://www.data.gouv.fr/datasets/associations-de-droit-local-alsace-moselle-pour-le-departement-du-bas-rhin-67) (portail AMALIA) via data.gouv.fr, un jeu par département | Licence Ouverte 2.0 (Etalab) | « EPELFI — registre des associations d'Alsace-Moselle » |
 | Géolocalisation des adresses | [Base Adresse Nationale](https://adresse.data.gouv.fr/) | Licence Ouverte 2.0 (Etalab) | « BAN » |
 | **Enrichissements CarteAsso** (catégorie, site web vérifié, réseaux sociaux, corrections) | produits par ce projet | Licence Ouverte 2.0 (Etalab) | « CarteAsso — carteasso.fr » |
 | Fond de carte | [OpenStreetMap](https://www.openstreetmap.org/copyright) | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/) | « © les contributeurs d'OpenStreetMap » |

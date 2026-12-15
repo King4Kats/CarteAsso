@@ -45,7 +45,7 @@ type Row = {
   meta: Record<string, unknown> | null;
   tags: string[] | null;
   status: Association["status"];
-  source: "manual" | "rna";
+  source: "manual" | "rna" | "amalia";
   distance_m: number | null;
 };
 

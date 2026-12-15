@@ -105,7 +105,8 @@ fetch("${ex}")
 <ul>
 <li>Gratuit, sans inscription ni clé. Limite : 40 requêtes par minute et par adresse IP (au-delà : erreur 429).</li>
 <li>Données sous <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/">Licence Ouverte 2.0</a> : réutilisation libre, y compris commerciale, en citant « CarteAsso — ${HOST} ».</li>
-<li>Besoin de tout le fichier plutôt que d'interroger l'API ? Le RNA complet est sur <a href="https://www.data.gouv.fr/datasets/repertoire-national-des-associations">data.gouv.fr</a>.</li>
+<li>Besoin de tout le fichier plutôt que d'interroger l'API ? Le RNA complet est sur <a href="https://www.data.gouv.fr/datasets/repertoire-national-des-associations">data.gouv.fr</a>, et le registre des associations d'Alsace-Moselle (Moselle, Bas-Rhin, Haut-Rhin, absentes du RNA) y est publié par l'EPELFI, un jeu de données par département.</li>
+<li>En Alsace-Moselle, <code>numero_rna</code> contient le numéro au registre des associations (portail AMALIA, de la forme <code>A2011SCM000056</code>) : ces associations relèvent du droit local et n'ont pas de numéro RNA.</li>
 </ul>`;
     return this.seo.doc({
       title: "API CarteAsso — rechercher les associations de France (gratuite, sans clé)",
@@ -170,7 +171,7 @@ fetch("${ex}")
       ...(brute.nom !== a.nom ? { alternateName: brute.nom } : {}),
       url: a.site_web ?? a.url,
       ...(a.description ? { description: a.description } : {}),
-      ...(a.numero_rna ? { identifier: { "@type": "PropertyValue", propertyID: "RNA", value: a.numero_rna } } : {}),
+      ...(a.numero_rna ? { identifier: { "@type": "PropertyValue", propertyID: a.numero_rna.startsWith("W") ? "RNA" : "AMALIA", value: a.numero_rna } } : {}),
       address: {
         "@type": "PostalAddress", addressCountry: "FR",
         ...(a.commune ? { addressLocality: a.commune } : {}),
@@ -185,7 +186,7 @@ fetch("${ex}")
     const body = `
 ${arianeHtml}
 <h1>${esc(a.nom)}</h1>
-<p class="lead">Association <strong>${esc(a.categorie.toLowerCase())}</strong>${lieu ? ` à <strong>${esc(lieu)}</strong>` : ""}${dep ? ` (${esc(dep.nom)})` : a.departement ? ` (département ${esc(a.departement)})` : ""}.${a.numero_rna ? ` Numéro RNA : ${esc(a.numero_rna)}.` : ""}</p>
+<p class="lead">Association <strong>${esc(a.categorie.toLowerCase())}</strong>${lieu ? ` à <strong>${esc(lieu)}</strong>` : ""}${dep ? ` (${esc(dep.nom)})` : a.departement ? ` (département ${esc(a.departement)})` : ""}.${a.numero_rna ? (a.numero_rna.startsWith("W") ? ` Numéro RNA : ${esc(a.numero_rna)}.` : ` Numéro au registre des associations d'Alsace-Moselle : ${esc(a.numero_rna)}.`) : ""}</p>
 ${a.description ? `<h2>Présentation</h2>\n<p>${esc(a.description)}</p>` : ""}
 ${liensHtml || contact ? `<h2>Coordonnées et liens</h2>\n<ul class="assos">\n${liensHtml}\n${contact}\n</ul>` : `<p class="lead">Pas encore de site ni de réseau social vérifié pour cette association.</p>`}
 <h2>Autour de ${esc(a.commune ?? "cette association")}</h2>

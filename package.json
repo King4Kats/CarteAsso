@@ -18,7 +18,8 @@
     "db:migrate": "pnpm --filter @carteasso/api db:migrate",
     "db:seed": "pnpm --filter @carteasso/api db:seed",
     "search:reindex": "pnpm --filter @carteasso/api search:reindex",
-    "import:rna": "pnpm --filter @carteasso/api import:rna"
+    "import:rna": "pnpm --filter @carteasso/api import:rna",
+    "import:amalia": "pnpm --filter @carteasso/api import:amalia"
   },
   "devDependencies": {
     "typescript": "^5.6.3"
