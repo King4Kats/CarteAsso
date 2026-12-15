@@ -61,7 +61,23 @@ export interface ImportAmaliaReport {
   upserted: number;
   /** Fiches déjà en base (import précédent) qui ne sont plus inscrites : dépubliées. */
   depubliees: number;
+  /** Fiches AMALIA publiées du département AVANT l'import (base de comparaison du garde-fou). */
+  publieesAvant: number;
+  /**
+   * Raison pour laquelle la dépublication n'a PAS été faite alors qu'elle était demandée
+   * (fichier anormalement court) ; absent quand tout s'est passé normalement.
+   */
+  depublicationSautee?: string;
 }
+
+/**
+ * Garde-fou de la dépublication : si le fichier compte moins de 90 % des fiches déjà publiées du
+ * département, on suppose un fichier tronqué ou incomplet (incident de publication) plutôt que des
+ * milliers de dissolutions d'un coup, et on ne dépublie rien. L'import lancé chaque mois par le
+ * cron n'a personne pour le surveiller : mieux vaut garder des fiches un mois de trop que vider
+ * la carte d'un département sur un fichier abîmé.
+ */
+export const SEUIL_DEPUBLICATION = 0.9;
 
 /** Association mappée, prête à être géocodée puis insérée. */
 interface MappedRow extends LigneAGeocoder {
@@ -125,7 +141,13 @@ export async function importAmalia(opts: ImportAmaliaOptions): Promise<ImportAma
   }
   const env = getEnv();
   const pool = new Pool({ connectionString: env.DATABASE_URL });
-  const report: ImportAmaliaReport = { read: 0, skipped: 0, geocoded: 0, upserted: 0, depubliees: 0 };
+  const report: ImportAmaliaReport = { read: 0, skipped: 0, geocoded: 0, upserted: 0, depubliees: 0, publieesAvant: 0 };
+  // Compté AVANT l'import : l'upsert republie les fiches du fichier, le chiffre d'après ne dirait rien.
+  const avant = await pool.query<{ n: string }>(
+    `SELECT count(*) AS n FROM associations WHERE source = 'amalia' AND department = $1 AND status = 'published'`,
+    [opts.departement],
+  );
+  report.publieesAvant = Number(avant.rows[0]?.n ?? 0);
   const mode: GeocodeMode = opts.geocode ?? "bulk";
   const batchSize = opts.batchSize ?? 2000;
   let seq = 0;
@@ -272,7 +294,12 @@ export async function importAmalia(opts: ImportAmaliaOptions): Promise<ImportAma
 
   // Associations du département importées une autre fois et qui ne sont plus inscrites (dissoutes,
   // radiées, disparues du fichier) : dépubliées, jamais supprimées (une radiation peut être levée).
-  if (!opts.dryRun && opts.depublierAbsentes && !opts.limit && inscrites.length > 0) {
+  const seuil = Math.ceil(report.publieesAvant * SEUIL_DEPUBLICATION);
+  if (!opts.dryRun && opts.depublierAbsentes && !opts.limit && inscrites.length > 0 && inscrites.length < seuil) {
+    report.depublicationSautee =
+      `fichier anormalement court : ${inscrites.length} inscrites pour ${report.publieesAvant} fiches publiées ` +
+      `(seuil ${Math.round(SEUIL_DEPUBLICATION * 100)} %) ; aucune fiche dépubliée, vérifier le fichier de l'EPELFI`;
+  } else if (!opts.dryRun && opts.depublierAbsentes && !opts.limit && inscrites.length > 0) {
     const res = await pool.query(
       `UPDATE associations SET status = 'pending', updated_at = now()
         WHERE source = 'amalia' AND department = $1 AND status = 'published'

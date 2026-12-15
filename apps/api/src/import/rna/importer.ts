@@ -44,7 +44,7 @@ export interface ImportReport {
 }
 
 /** Association mappée, prête à être géocodée puis insérée. */
-interface MappedRow {
+export interface MappedRow {
   seq: number;
   rnaId: string;
   name: string;
@@ -64,7 +64,7 @@ interface MappedRow {
 }
 
 /** Récupère la 1re valeur non vide parmi plusieurs noms de colonnes possibles. */
-function pick(row: Record<string, string>, ...keys: string[]): string {
+export function pick(row: Record<string, string>, ...keys: string[]): string {
   for (const k of keys) {
     const v = row[k];
     if (v && v.trim()) return v.trim();
@@ -73,7 +73,7 @@ function pick(row: Record<string, string>, ...keys: string[]): string {
 }
 
 /** Recompose une adresse lisible "numéro type-de-voie nom-de-voie" à partir des colonnes du CSV. */
-function buildAddress(row: Record<string, string>): string {
+export function buildAddress(row: Record<string, string>): string {
   return [
     pick(row, "adrs_numvoie"),
     pick(row, "adrs_typevoie"),
@@ -88,9 +88,75 @@ function buildAddress(row: Record<string, string>): string {
  * Une association est dissoute si une date de dissolution réelle est renseignée.
  * Le RNA utilise la sentinelle `0001-01-01` (année 1) pour "non dissoute".
  */
-function isDissolved(row: Record<string, string>): boolean {
+export function isDissolved(row: Record<string, string>): boolean {
   const m = pick(row, "date_disso").match(/^(\d{4})-\d{2}-\d{2}/);
   return !!m && Number(m[1]) > 1900;
+}
+
+
+/**
+ * Transforme une ligne du fichier RNA en fiche CarteAsso (format interne), ou dit pourquoi on
+ * l'écarte : « dissoute » (date de dissolution renseignée) ou null (pas d'identifiant, pas de nom,
+ * ou hors périmètre avec coveredOnly). Partagée par l'import complet (importRna) et par la mise à
+ * jour mensuelle (./mise-a-jour.ts), pour que les deux lisent le fichier exactement de la même façon.
+ */
+export function mapperLigneRna(
+  row: Record<string, string>, seq: number, coveredOnly = false,
+): MappedRow | "dissoute" | null {
+  const rnaId = pick(row, "id", "id_association", "rna");
+  const name = pick(row, "titre", "titre_court", "nom");
+  if (!rnaId || !name) return null;
+  if (isDissolved(row)) return "dissoute";
+
+  // On déduit le département du code postal ; avec coveredOnly on ignore les zones hors périmètre.
+  const postalCode = pick(row, "adrs_codepostal", "code_postal", "cp");
+  const dept = departmentFromPostalCode(postalCode);
+  if (coveredOnly && !isCovered(dept)) return null;
+
+  const objet = pick(row, "objet", "objet_social1");
+  // Coordonnées : colonnes lat/lng si présentes (échantillon hors-ligne), sinon géocodage.
+  const inline = pointValide(pick(row, "lat", "latitude"), pick(row, "lng", "longitude"));
+
+  return {
+    seq,
+    rnaId,
+    name,
+    category: classify(name, objet),
+    description: objet || null,
+    website: pick(row, "siteweb", "site_web", "site") || null,
+    phone: pick(row, "telephone", "tel") || null,
+    email: pick(row, "email", "courriel") || null,
+    address: buildAddress(row) || pick(row, "adresse") || null,
+    postalCode: postalCode || null,
+    city: pick(row, "adrs_libcommune", "commune", "ville") || null,
+    department: dept,
+    region: regionFromDepartment(dept),
+    tags: [pick(row, "nature"), pick(row, "groupement")].filter(Boolean),
+    lng: inline ? inline.lng : null,
+    lat: inline ? inline.lat : null,
+  };
+}
+
+/**
+ * Ouvre le fichier RNA (CSV « ; », compressé en .gz ou non) et renvoie un flux de lignes, chaque
+ * ligne étant un objet { nom de colonne: valeur }. Partagé avec la mise à jour mensuelle.
+ */
+export function ouvrirFichierRna(file: string, encoding: BufferEncoding = "utf8"): AsyncIterable<Record<string, string>> {
+  const fileStream = fs.createReadStream(file);
+  const input = file.endsWith(".gz") ? fileStream.pipe(zlib.createGunzip()) : fileStream;
+  const parser = input.pipe(
+    parse({
+      columns: true,
+      delimiter: ";",
+      encoding,
+      relax_quotes: true,
+      relax_column_count: true,
+      skip_empty_lines: true,
+      trim: true,
+      bom: true,
+    }),
+  );
+  return parser as AsyncIterable<Record<string, string>>;
 }
 
 /**
@@ -178,68 +244,21 @@ export async function importRna(opts: ImportOptions): Promise<ImportReport> {
   };
 
   // Lit le CSV (ou .csv.gz) ; csv-parse décode les octets selon `encoding`.
-  const fileStream = fs.createReadStream(opts.file);
-  const input = opts.file.endsWith(".gz") ? fileStream.pipe(zlib.createGunzip()) : fileStream;
-  const parser = input.pipe(
-    parse({
-      columns: true,
-      delimiter: ";",
-      encoding,
-      relax_quotes: true,
-      relax_column_count: true,
-      skip_empty_lines: true,
-      trim: true,
-      bom: true,
-    }),
-  );
+  const parser = ouvrirFichierRna(opts.file, encoding);
 
   // Boucle principale : on lit le CSV ligne par ligne (chaque ligne = une association brute).
   let batch: MappedRow[] = [];
-  for await (const row of parser as AsyncIterable<Record<string, string>>) {
+  for await (const row of parser) {
     if (opts.limit && report.read >= opts.limit) break;
     report.read++;
 
-    // On a besoin au minimum d'un identifiant et d'un nom ; on écarte aussi les associations dissoutes.
-    const rnaId = pick(row, "id", "id_association", "rna");
-    const name = pick(row, "titre", "titre_court", "nom");
-    if (!rnaId || !name || isDissolved(row)) {
+    const mapped = mapperLigneRna(row, seq, opts.coveredOnly ?? false);
+    if (!mapped || mapped === "dissoute") {
       report.skipped++;
       continue;
     }
-
-    // On déduit le département du code postal ; avec --covered-only on ignore les zones hors périmètre (Ouest).
-    const postalCode = pick(row, "adrs_codepostal", "code_postal", "cp");
-    const dept = departmentFromPostalCode(postalCode);
-    if (opts.coveredOnly && !isCovered(dept)) {
-      report.skipped++;
-      continue;
-    }
-
-    const objet = pick(row, "objet", "objet_social1");
-    // Coordonnées : colonnes lat/lng si présentes (échantillon hors-ligne), sinon géocodage.
-    const rawLng = pick(row, "lng", "longitude");
-    const rawLat = pick(row, "lat", "latitude");
-    const inline = pointValide(rawLat, rawLng);
-
-    // On range la ligne nettoyée dans le lot courant (mappée vers notre format interne).
-    batch.push({
-      seq: seq++,
-      rnaId,
-      name,
-      category: classify(name, objet),
-      description: objet || null,
-      website: pick(row, "siteweb", "site_web", "site") || null,
-      phone: pick(row, "telephone", "tel") || null,
-      email: pick(row, "email", "courriel") || null,
-      address: buildAddress(row) || pick(row, "adresse") || null,
-      postalCode: postalCode || null,
-      city: pick(row, "adrs_libcommune", "commune", "ville") || null,
-      department: dept,
-      region: regionFromDepartment(dept),
-      tags: [pick(row, "nature"), pick(row, "groupement")].filter(Boolean),
-      lng: inline ? inline.lng : null,
-      lat: inline ? inline.lat : null,
-    });
+    seq++;
+    batch.push(mapped);
 
     // Dès que le lot est plein, on le traite puis on repart sur un lot vide.
     if (batch.length >= batchSize) {

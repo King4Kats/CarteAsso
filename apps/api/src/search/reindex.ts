@@ -34,15 +34,24 @@ async function main(): Promise<void> {
   // publiées du département et on retire celles qui ne le sont plus. Sans option : tout.
   const argDept = process.argv.indexOf("--department");
   const department = argDept >= 0 ? process.argv[argDept + 1] : null;
-  if (department) {
+  // `--depuis 2027-01-05T04:30:00Z` : réindexation PARTIELLE des seules fiches modifiées depuis cette
+  // date (updated_at), après la mise à jour mensuelle du RNA : quelques milliers de fiches au lieu
+  // de deux millions. Les fiches dépubliées depuis sont retirées de l'index.
+  const argDepuis = process.argv.indexOf("--depuis");
+  const depuis = argDepuis >= 0 ? process.argv[argDepuis + 1] : null;
+  if (depuis && Number.isNaN(Date.parse(depuis))) throw new Error(`--depuis : date illisible « ${depuis} »`);
+  if (department || depuis) {
     const { rows } = await pool.query<{ id: string }>(
-      `SELECT id FROM associations WHERE department = $1 AND status <> 'published'`,
-      [department],
+      `SELECT id FROM associations
+        WHERE status <> 'published'
+          AND ($1::text IS NULL OR department = $1)
+          AND ($2::timestamptz IS NULL OR updated_at >= $2)`,
+      [department, depuis],
     );
-    if (rows.length > 0) {
-      await index.deleteDocuments(rows.map((r) => r.id));
-      console.log(`🧹 ${rows.length} fiches non publiées du ${department} retirées de l'index`);
+    for (let i = 0; i < rows.length; i += 10000) {
+      await index.deleteDocuments(rows.slice(i, i + 10000).map((r) => r.id));
     }
+    if (rows.length > 0) console.log(`🧹 ${rows.length} fiches non publiées retirées de l'index`);
   } else {
     // Purge l'index pour ne pas garder de documents supprimés (Meili ne fait pas
     // de diff : on repart propre). Les tâches Meili sont traitées dans l'ordre.
@@ -60,9 +69,10 @@ async function main(): Promise<void> {
          FROM associations
         WHERE status = 'published' AND id > $1::uuid
           AND ($2::text IS NULL OR department = $2)
+          AND ($3::timestamptz IS NULL OR updated_at >= $3)
         ORDER BY id
         LIMIT ${BATCH}`,
-      [cursor, department],
+      [cursor, department, depuis],
     );
     if (rows.length === 0) break;
     cursor = rows[rows.length - 1].id;
@@ -76,7 +86,8 @@ async function main(): Promise<void> {
   }
 
   await pool.end();
-  console.log(`✅ Réindexation ${department ? `du ${department} ` : ""}terminée (${total} documents envoyés)`);
+  const portee = department ? `du ${department} ` : depuis ? `des fiches modifiées depuis ${depuis} ` : "";
+  console.log(`✅ Réindexation ${portee}terminée (${total} documents envoyés)`);
 }
 
 // Point d'entrée : on lance main(). Si une erreur survient, on l'affiche et on

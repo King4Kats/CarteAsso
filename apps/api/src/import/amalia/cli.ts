@@ -136,6 +136,7 @@ async function main(): Promise<void> {
     console.log(`  géocodées   : ${bilan.geocoded}`);
     console.log(`  enregistrées: ${bilan.upserted}`);
     console.log(`  dépubliées  : ${bilan.depubliees}`);
+    if (bilan.depublicationSautee) console.log(`⚠️  Dépublication sautée : ${bilan.depublicationSautee}`);
     console.log(`✅ ${nom} terminé en ${dt}s`);
     if (!opts.file && !opts.garder) fs.rmSync(fichier, { force: true });
   }
