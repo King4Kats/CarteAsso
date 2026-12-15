@@ -8,6 +8,7 @@
  */
 import { pointValide } from "./coordonnees";
 import { geocodeBatch, geocodeOne } from "../geocodage";
+import { dateCreationValide } from "../dates";
 import * as fs from "node:fs";
 import * as zlib from "node:zlib";
 import { parse } from "csv-parse";
@@ -59,6 +60,8 @@ export interface MappedRow {
   department: string | null;
   region: string | null;
   tags: string[];
+  /** Date de création « AAAA-MM-JJ » (colonne date_creat), rangée dans meta.dateCreation. */
+  dateCreation: string | null;
   lng: number | null;
   lat: number | null;
 }
@@ -132,6 +135,7 @@ export function mapperLigneRna(
     department: dept,
     region: regionFromDepartment(dept),
     tags: [pick(row, "nature"), pick(row, "groupement")].filter(Boolean),
+    dateCreation: dateCreationValide(pick(row, "date_creat")),
     lng: inline ? inline.lng : null,
     lat: inline ? inline.lat : null,
   };
@@ -216,16 +220,17 @@ export async function importRna(opts: ImportOptions): Promise<ImportReport> {
       const params: unknown[] = [
         r.rnaId, r.name, r.category, r.description, r.website, r.phone, r.email,
         r.address, r.postalCode, r.city, r.department, r.region, r.tags, status,
+        JSON.stringify(r.dateCreation ? { dateCreation: r.dateCreation } : {}),
       ];
       if (hasGeo) params.push(r.lng, r.lat);
       // Si on a des coordonnées, on construit un point géographique PostGIS (4326 = système GPS classique).
-      const location = hasGeo ? "ST_SetSRID(ST_MakePoint($15,$16),4326)" : "NULL";
+      const location = hasGeo ? "ST_SetSRID(ST_MakePoint($16,$17),4326)" : "NULL";
 
       await pool.query(
         `INSERT INTO associations
           (rna_id, name, category_id, description, website, phone, email, address,
-           postal_code, city, department, region, tags, status, source, location)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::text[],$14,'rna',${location})
+           postal_code, city, department, region, tags, status, meta, source, location)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::text[],$14,$15::jsonb,'rna',${location})
          ON CONFLICT (rna_id) DO UPDATE SET
            name = EXCLUDED.name, category_id = EXCLUDED.category_id,
            description = EXCLUDED.description, website = EXCLUDED.website,
@@ -233,6 +238,7 @@ export async function importRna(opts: ImportOptions): Promise<ImportReport> {
            postal_code = EXCLUDED.postal_code, city = EXCLUDED.city,
            department = EXCLUDED.department, region = EXCLUDED.region,
            tags = EXCLUDED.tags, location = COALESCE(EXCLUDED.location, associations.location),
+           meta = COALESCE(associations.meta, '{}'::jsonb) || EXCLUDED.meta,
            updated_at = now()
          -- Fiche retirée à la demande de l'association : on ne garde que son rna_id
          -- (pierre tombale) et l'import ne doit jamais la remplir ni la republier.

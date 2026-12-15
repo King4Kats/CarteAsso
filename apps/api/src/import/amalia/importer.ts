@@ -27,6 +27,7 @@ import { getEnv } from "../../config/env";
 import { departmentFromPostalCode, regionFromDepartment } from "../../geo/regions";
 import { classify } from "../rna/classifier";
 import { geocodeBatch, geocodeOne, type LigneAGeocoder } from "../geocodage";
+import { dateCreationValide } from "../dates";
 
 /** Les trois départements concernés, et le jeu de données data.gouv.fr de chacun. */
 export const DEPARTEMENTS_AMALIA: Record<string, { nom: string; dataset: string }> = {
@@ -251,6 +252,7 @@ export async function importAmalia(opts: ImportAmaliaOptions): Promise<ImportAma
     const themes = listeEntreCrochets(val(row, "THEMES"));
     const dateStatuts = val(row, "DATE_STATUTS_INITIAUX") || val(row, "DATE_INSCRIPTION");
     const founded = annee(dateStatuts);
+    const dateCreation = dateCreationValide(val(row, "DATE_STATUTS_INITIAUX")) ?? dateCreationValide(val(row, "DATE_INSCRIPTION"));
     const siret = val(row, "SIREN - SIRET").replace(/\D/g, "");
     const numeroRna = val(row, "NUMERO_RNA");
 
@@ -278,6 +280,8 @@ export async function importAmalia(opts: ImportAmaliaOptions): Promise<ImportAma
         domaines,
         themes,
         ...(founded ? { founded } : {}),
+        // Date complète « AAAA-MM-JJ » (statuts initiaux, sinon inscription) : filtre « récemment créées ».
+        ...(dateCreation ? { dateCreation } : {}),
         ...(siret.length === 14 ? { siret } : {}),
         ...(/^W\d{9}$/.test(numeroRna) ? { numeroRna } : {}),
       },

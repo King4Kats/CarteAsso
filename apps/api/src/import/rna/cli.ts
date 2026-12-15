@@ -30,8 +30,8 @@ import { mettreAJourRna } from "./mise-a-jour";
  * On part de valeurs par défaut, puis on parcourt les arguments un par un :
  * chaque "--xxx" reconnu modifie une option. Un "--xxx" inconnu est ignoré (avec un avertissement).
  */
-function parseArgs(argv: string[]): ImportOptions & { sample: boolean; miseAJour: boolean } {
-  const opts: ImportOptions & { sample: boolean; miseAJour: boolean } = {
+function parseArgs(argv: string[]): ImportOptions & { sample: boolean; miseAJour: boolean; pauseMs?: number } {
+  const opts: ImportOptions & { sample: boolean; miseAJour: boolean; pauseMs?: number } = {
     file: "",
     geocode: "bulk",
     coveredOnly: false,
@@ -55,6 +55,7 @@ function parseArgs(argv: string[]): ImportOptions & { sample: boolean; miseAJour
       case "--dry-run": opts.dryRun = true; break;
       case "--sample": opts.sample = true; break;
       case "--mise-a-jour": opts.miseAJour = true; break;
+      case "--pause-ms": opts.pauseMs = Number(argv[++i]); break;
       case "--": break; // séparateur pnpm, ignoré silencieusement
       default:
         if (a) console.warn(`option inconnue ignorée : ${a}`);
@@ -84,7 +85,7 @@ async function main(): Promise<void> {
   if (opts.miseAJour) {
     console.log(`📥 Mise à jour du RNA depuis ${opts.file}${opts.dryRun ? " (simulation)" : ""}`);
     const t0 = Date.now();
-    const r = await mettreAJourRna({ file: opts.file, encoding: opts.encoding, batchSize: opts.batchSize, dryRun: opts.dryRun });
+    const r = await mettreAJourRna({ file: opts.file, encoding: opts.encoding, batchSize: opts.batchSize, dryRun: opts.dryRun, pauseMs: opts.pauseMs });
     console.log("─".repeat(40));
     console.log(`  lues        : ${r.lues}`);
     console.log(`  écartées    : ${r.ecartees}  (sans identifiant ou sans nom)`);
@@ -92,6 +93,7 @@ async function main(): Promise<void> {
     console.log(`  modifiées   : ${r.modifiees}  (dont ${r.demenagees} changements d'adresse)`);
     console.log(`  géocodées   : ${r.geocodees}`);
     console.log(`  dissoutes   : ${r.dissoutes}  (dépubliées)`);
+    console.log(`  dates de création ajoutées ou corrigées : ${r.datesCreation}`);
     if (r.dissolutionsSautees) console.log(`⚠️  Dissolutions sautées : ${r.dissolutionsSautees}`);
     console.log(`✅ mise à jour terminée en ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     console.log("ℹ️  Pense à `pnpm search:reindex -- --depuis <date de début>` puis `pnpm reposer:commune`.");

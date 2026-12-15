@@ -24,7 +24,8 @@
 # Installation (cron de l'utilisateur) :
 #   45 4 * * * $HOME/carteasso/scripts/rna-run.sh >> $HOME/carteasso/.ca_rna.log 2>&1
 # Lancer à la main : bash ~/carteasso/scripts/rna-run.sh     (FORCER=1 pour réimporter même sans changement ;
-# A_BLANC=1 pour une simulation : rien n'est écrit en base ni dans .rna_etat)
+# A_BLANC=1 pour une simulation : rien n'est écrit en base ni dans .rna_etat ; PAUSE_MS=300 pour
+# ralentir l'écriture, lot par lot, quand beaucoup de fiches changent, par exemple un rattrapage)
 # =============================================================================
 set -uo pipefail
 cd "$HOME/carteasso" || exit 1
@@ -80,7 +81,7 @@ docker cp "data/rna/$FICHIER" "$CONTENEUR:/tmp/$FICHIER" && rm -f "data/rna/$FIC
 
 nettoyer() { docker exec "$CONTENEUR" rm -f "/tmp/$FICHIER"; rm -f "data/rna/$FICHIER"; }
 
-sortie=$(dans_api "pnpm import:rna -- --file /tmp/$FICHIER --mise-a-jour ${A_BLANC:+--dry-run}")
+sortie=$(dans_api "pnpm import:rna -- --file /tmp/$FICHIER --mise-a-jour ${A_BLANC:+--dry-run} ${PAUSE_MS:+--pause-ms $PAUSE_MS}")
 code=$?
 echo "$sortie" | tail -12
 nettoyer
@@ -88,7 +89,7 @@ if [ $code -ne 0 ]; then
   alerte "L'import a échoué (code $code).\n$(echo "$sortie" | tail -8)"
   exit 1
 fi
-BILAN="$(echo "$sortie" | grep -E 'lues|écartées|nouvelles|modifiées|géocodées|dissoutes|Dissolutions sautées|terminée' | sed 's/^ */  /')"
+BILAN="$(echo "$sortie" | grep -E 'lues|écartées|nouvelles|modifiées|géocodées|dissoutes|dates de création|Dissolutions sautées|terminée' | sed 's/^ */  /')"
 if [ -n "$A_BLANC" ]; then
   echo "simulation : rien d'écrit"
   printf "%s\n" "$BILAN"

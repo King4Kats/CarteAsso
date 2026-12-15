@@ -14,6 +14,9 @@
  *    SEULEMENT si l'adresse a changé (NULL si la BAN ne la trouve pas : reposer:commune la place
  *    ensuite au centre de sa commune) ; téléphone et courriel remplis s'ils étaient vides ;
  *    site web, catégorie, étiquettes, social et meta JAMAIS touchés ;
+ *  - date de création (meta.dateCreation, « AAAA-MM-JJ ») : écrite si elle manque ou diffère, par un
+ *    UPDATE groupé qui ne touche QUE cette clé de meta et pas updated_at (ce n'est pas un changement
+ *    visible dans la recherche). Le premier passage sert donc aussi de rattrapage des dates ;
  *  - association connue et publiée, DISSOUTE depuis (date de dissolution dans le fichier) :
  *    dépubliée (status 'pending'), jamais supprimée ;
  *  - rien d'autre : une ligne identique ne déclenche aucune écriture (updated_at inchangé), ce qui
@@ -33,6 +36,8 @@ export interface MiseAJourRnaOptions {
   encoding?: BufferEncoding;
   batchSize?: number;
   dryRun?: boolean;
+  /** Pause entre deux lots (ms), pour ne pas saturer la base pendant un gros rattrapage. */
+  pauseMs?: number;
 }
 
 export interface MiseAJourRnaReport {
@@ -45,6 +50,8 @@ export interface MiseAJourRnaReport {
   demenagees: number;
   geocodees: number;
   dissoutes: number;
+  /** Fiches existantes dont la date de création a été ajoutée ou corrigée (meta.dateCreation). */
+  datesCreation: number;
   /** Raison pour laquelle les dissolutions n'ont pas été appliquées (garde-fou). */
   dissolutionsSautees?: string;
 }
@@ -65,6 +72,7 @@ interface Existante {
   city: string | null;
   phone: string | null;
   email: string | null;
+  date_creation: string | null;
 }
 
 /** Comparaison tolérante : casse, espaces multiples et vides ne comptent pas comme un changement. */
@@ -77,6 +85,7 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
   const pool = new Pool({ connectionString: env.DATABASE_URL });
   const report: MiseAJourRnaReport = {
     lues: 0, ecartees: 0, nouvelles: 0, modifiees: 0, demenagees: 0, geocodees: 0, dissoutes: 0,
+    datesCreation: 0,
   };
   const batchSize = opts.batchSize ?? 2000;
   let seq = 0;
@@ -101,7 +110,8 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
   const traiterLot = async (lot: MappedRow[]): Promise<void> => {
     if (lot.length === 0) return;
     const { rows } = await pool.query<Existante>(
-      `SELECT id, rna_id, source, status, name, description, address, postal_code, city, phone, email
+      `SELECT id, rna_id, source, status, name, description, address, postal_code, city, phone, email,
+              meta->>'dateCreation' AS date_creation
          FROM associations WHERE rna_id = ANY($1::text[])`,
       [lot.map((r) => r.rnaId)],
     );
@@ -109,6 +119,7 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
 
     const nouvelles: MappedRow[] = [];
     const modifiees: { r: MappedRow; e: Existante; demenage: boolean }[] = [];
+    const dates: { id: string; date: string }[] = [];
     for (const r of lot) {
       const e = enBase.get(r.rnaId);
       if (!e) {
@@ -117,6 +128,7 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
       }
       // Fiche saisie à la main ou retirée à la demande de l'association : on n'y touche pas.
       if (e.source !== "rna" || e.status === "retiree") continue;
+      if (r.dateCreation && r.dateCreation !== e.date_creation) dates.push({ id: e.id, date: r.dateCreation });
       const demenage =
         norm(r.address) !== norm(e.address) || norm(r.postalCode) !== norm(e.postal_code) || norm(r.city) !== norm(e.city);
       const change =
@@ -129,6 +141,7 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
     report.nouvelles += nouvelles.length;
     report.modifiees += modifiees.length;
     report.demenagees += modifiees.filter((m) => m.demenage).length;
+    report.datesCreation += dates.length;
     if (opts.dryRun) return;
 
     for (const r of nouvelles) {
@@ -136,14 +149,15 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
       const params: unknown[] = [
         r.rnaId, r.name, r.category, r.description, r.website, r.phone, r.email,
         r.address, r.postalCode, r.city, r.department, r.region, r.tags,
+        JSON.stringify(r.dateCreation ? { dateCreation: r.dateCreation } : {}),
       ];
       if (hasGeo) params.push(r.lng, r.lat);
-      const location = hasGeo ? "ST_SetSRID(ST_MakePoint($14,$15),4326)" : "NULL";
+      const location = hasGeo ? "ST_SetSRID(ST_MakePoint($15,$16),4326)" : "NULL";
       await pool.query(
         `INSERT INTO associations
           (rna_id, name, category_id, description, website, phone, email, address,
-           postal_code, city, department, region, tags, status, source, location)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::text[],'published','rna',${location})
+           postal_code, city, department, region, tags, meta, status, source, location)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::text[],$14::jsonb,'published','rna',${location})
          ON CONFLICT (rna_id) DO NOTHING`,
         params,
       );
@@ -166,6 +180,18 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
         [e.id, r.name, r.description, r.address, r.postalCode, r.city, r.department, r.region, r.phone, r.email],
       );
     }
+
+    // Dates de création : un seul UPDATE pour tout le lot, sans toucher updated_at.
+    if (dates.length > 0) {
+      await pool.query(
+        `UPDATE associations a
+            SET meta = COALESCE(a.meta, '{}'::jsonb) || jsonb_build_object('dateCreation', v.d)
+           FROM unnest($1::uuid[], $2::text[]) AS v(id, d)
+          WHERE a.id = v.id AND a.status <> 'retiree'`,
+        [dates.map((d) => d.id), dates.map((d) => d.date)],
+      );
+    }
+    if (opts.pauseMs) await new Promise((ok) => setTimeout(ok, opts.pauseMs));
   };
 
   /** Lot de numéros RNA dissous : on ne garde que ceux encore publiés chez nous. */

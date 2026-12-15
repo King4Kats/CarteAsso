@@ -225,7 +225,13 @@ export class AssociationsService implements OnModuleInit {
     features: Array<{
       type: "Feature";
       geometry: { type: "Point"; coordinates: [number, number] };
-      properties: { id: string; name: string; categoryId: string; city: string | null; approx: boolean };
+      properties: {
+        id: string; name: string; categoryId: string; city: string | null; approx: boolean;
+        /** Date de création « AAAA-MM-JJ » (RNA : date_creat ; Alsace-Moselle : statuts initiaux,
+         *  sinon inscription), ou null. Lue par le CRM Festi'Prospect FCF (filtre « récemment créées ») :
+         *  ne pas renommer sans le prévenir. */
+        dateCreation: string | null;
+      };
     }>;
   }> {
     const where = this.buildWhere(q);
@@ -237,9 +243,10 @@ export class AssociationsService implements OnModuleInit {
       lng: number;
       lat: number;
       geo_approx: boolean;
+      date_creation: string | null;
     }>(sql`
       SELECT id, name, category_id, city, ST_X(location) AS lng, ST_Y(location) AS lat,
-             (meta->>'geoApprox') = 'true' AS geo_approx
+             (meta->>'geoApprox') = 'true' AS geo_approx, meta->>'dateCreation' AS date_creation
       FROM associations
       WHERE ${where} AND location IS NOT NULL
         -- Exclut les points (0,0) : échecs de géocodage stockés à tort en Point(0,0)
@@ -254,7 +261,10 @@ export class AssociationsService implements OnModuleInit {
       features: rows.rows.map((r) => ({
         type: "Feature",
         geometry: { type: "Point", coordinates: [r.lng, r.lat] },
-        properties: { id: r.id, name: r.name, categoryId: r.category_id, city: r.city, approx: !!r.geo_approx },
+        properties: {
+          id: r.id, name: r.name, categoryId: r.category_id, city: r.city, approx: !!r.geo_approx,
+          dateCreation: r.date_creation ?? null,
+        },
       })),
     };
   }
