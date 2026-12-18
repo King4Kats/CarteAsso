@@ -161,7 +161,8 @@ export class StatsService implements OnModuleInit {
     const codes = DEPT_ORDER.map(([c]) => `'${c}'`).join(", ");
     const rows = await this.db.execute<{ department: string; inwork: number; total: number }>(
       sql.raw(`
-        SELECT department, count(*)::int AS total, count(*) FILTER (WHERE location IS NOT NULL AND (
+        SELECT department, count(*)::int AS total, count(*) FILTER (WHERE location IS NOT NULL
+          AND created_at < '${DEBUT_MISES_A_JOUR_MENSUELLES}' AND (
           (meta->'discovery') IS NULL
           OR ((meta->>'fbTargetedAt') IS NULL AND NOT (COALESCE(social,'{}'::jsonb) ? 'facebook')
               AND NOT (COALESCE(meta->'discovery'->'socialCandidates','[]'::jsonb) @> '[{"platform":"facebook"}]'::jsonb))
@@ -379,6 +380,14 @@ const RESIDU_TOLERE = 50;
 // restaient bleus pour rien : le 05/12/2026, la Loire-Atlantique (67 fiches bloquées sur
 // 37 261), le Maine-et-Loire (104), la Sarthe (124), le Calvados (94), l'Eure (53).
 const RESIDU_TOLERE_PART = 0.01;
+// Les fiches arrivées par les mises à jour mensuelles du RNA et d'AMALIA (la première le
+// 15/12/2026) ne comptent pas dans ce reliquat. Ce jour-là, 32 164 nouvelles associations
+// sont arrivées dans tous les départements (Vendée : 303, Paris : 3 270). Le runner ne
+// revient jamais sur un département déjà parcouru : toute la carte était repassée en bleu
+// (un seul département vert) alors que le stock d'origine était bien traité. Le vert veut
+// donc dire « stock d'origine traité » ; les nouvelles fiches sont recherchées quand le
+// runner repasse sur le département.
+const DEBUT_MISES_A_JOUR_MENSUELLES = "2026-12-15";
 
 // Plateformes suivies par les passes ciblées (mêmes marqueurs/conditions que
 // discover_targeted.py et progress.py). `social: true` = passe réseau social.
