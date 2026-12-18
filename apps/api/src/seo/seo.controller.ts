@@ -4,7 +4,7 @@
  *   GET /sitemap.xml          -> plan du site (toutes les communes, tous départements)
  *   GET /<departement>        -> index des communes du département (ex. /vendee, /lot)
  *   GET /<departement>/<commune> -> page d'une commune (liste des assos en HTML)
- *   GET /<departement>/<commune>/<thème> -> page thème × commune (associations-sportives…)
+ *   GET /<departement>/<commune>/<thème> -> 301 vers la page commune, section #<thème> (18/12/2026)
  *   GET /chiffres, /badge, /mentions-legales, /confidentialite, /robots.txt, /llms.txt, /embed/<d>/<c>, /og/…png (voir plus bas)
  *
  * On renvoie directement la chaîne HTML/XML ; @Header fixe le bon Content-Type.
@@ -206,14 +206,13 @@ export class SeoController {
     throw new NotFoundException("Commune introuvable");
   }
 
-  // /<dept>/<commune>/<thème> : page « thème × commune » (associations-sportives…). Déclarée
+  // /<dept>/<commune>/<thème> : ancienne page « thème × commune » (associations-sportives…),
+  // fusionnée le 18/12/2026 dans la page commune : 301 vers sa section #<thème>. Déclarée
   // APRÈS embed/… et points/… (eux aussi à trois segments), sinon elle les avalerait.
   @Get(":dept/:slug/:theme")
   async communeTheme(@Param("dept") dept: string, @Param("slug") slug: string, @Param("theme") theme: string, @Res() res: Reponse): Promise<void> {
-    const html = await this.svc.communeThemePage(dept, slug, theme);
-    if (html) return this.html(res, html);
-    const nouvelle = await this.svc.redirectionTheme(dept, slug, theme);
-    if (nouvelle) return res.redirect(301, `${BASE}/${nouvelle}`);
+    const cible = await this.svc.cibleTheme(dept, slug, theme);
+    if (cible) return res.redirect(301, `${BASE}/${cible}#${theme}`);
     throw new NotFoundException("Page introuvable");
   }
 

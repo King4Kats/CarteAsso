@@ -140,7 +140,8 @@ fetch("${ex}")
     const ariane: [string, string][] = [["Accueil", `${BASE}/`]];
     if (dep) ariane.push([dep.nom, `${BASE}/${dep.slug}`]);
     if (a.page_commune && a.commune) ariane.push([a.commune, a.page_commune]);
-    if (a.page_theme) ariane.push([a.page_theme.nom, a.page_theme.url]);
+    // Plus de niveau « thème » depuis le 18/12/2026 : ce n'est plus une page à part, seulement
+    // une section (#associations-sportives) de la page commune, liée plus bas dans la fiche.
     ariane.push([a.nom, a.url]);
     const arianeHtml = `<nav class="ariane" aria-label="Fil d'Ariane" style="font-size:13px;color:var(--muted);margin:0 0 10px">${ariane
       .map(([n, u], i) => (i < ariane.length - 1 ? `<a href="${esc(u.replace(BASE, "") || "/")}" style="color:var(--muted)">${esc(n)}</a>` : `<span aria-current="page">${esc(n)}</span>`))
