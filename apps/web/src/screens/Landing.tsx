@@ -18,10 +18,27 @@ import { useIsMobile } from "../lib/useIsMobile";
 import { ConfettiField } from "../components/ConfettiField";
 import { ContactModal, CORRIGER } from "../components/ContactModal";
 import { TerritoryModal } from "../components/TerritoryModal";
-import { REGION_COLOR, COVERED_CODES, type DeptMeta } from "../data/departements";
+import { REGION_COLOR, COVERED, COVERED_CODES, type DeptMeta } from "../data/departements";
 
 // Options passées quand on quitte l'accueil pour aller explorer la carte
 // (recherche tapée, catégorie choisie, fiche à ouvrir).
+
+// Liens de la section « près de chez vous » : les plus grandes villes (adresses vérifiées le
+// 18/12/2026, toutes en 200).
+const GRANDES_VILLES: Array<[string, string]> = [
+  ["Paris", "/paris/paris"], ["Marseille", "/bouches-du-rhone/marseille"], ["Lyon", "/rhone/lyon"],
+  ["Toulouse", "/haute-garonne/toulouse"], ["Nice", "/alpes-maritimes/nice"], ["Nantes", "/loire-atlantique/nantes"],
+  ["Montpellier", "/herault/montpellier"], ["Strasbourg", "/bas-rhin/strasbourg"], ["Bordeaux", "/gironde/bordeaux"],
+  ["Lille", "/nord/lille"], ["Rennes", "/ille-et-vilaine/rennes"], ["Reims", "/marne/reims"],
+  ["Toulon", "/var/toulon"], ["Saint-Étienne", "/loire/saint-etienne"], ["Le Havre", "/seine-maritime/le-havre"],
+  ["Grenoble", "/isere/grenoble"], ["Dijon", "/cote-d-or/dijon"], ["Angers", "/maine-et-loire/angers"],
+  ["Le Mans", "/sarthe/le-mans"], ["La Roche-sur-Yon", "/vendee/la-roche-sur-yon"],
+];
+const chipLien: React.CSSProperties = {
+  fontSize: 14, fontWeight: 600, color: "var(--ink)", textDecoration: "none",
+  border: "1px solid var(--hairline)", borderRadius: 999, padding: "6px 14px", background: "var(--bg)",
+};
+
 export interface ExploreOpts {
   q?: string;
   cat?: string;
@@ -655,6 +672,40 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
               onSelect={onSelect}
             />
           )}
+        </div>
+      </section>
+
+      {/* ── Par département et par ville (18/12/2026) : liens visibles et lisibles par les
+          moteurs vers les pages serveur. Google exécute le JavaScript : il ne voit pas le
+          bloc caché d'index.html (React le remplace), seulement cette page ; sans cette
+          section, l'accueil ne menait à aucune page département ni commune. ── */}
+      <section id="par-departement" style={{ padding: "88px clamp(24px, 8vw, 120px)", background: "var(--bg-soft)" }}>
+        <div style={{ maxWidth: 1100, margin: "0 auto" }}>
+          <h2 style={{ fontSize: "clamp(26px, 4vw, 36px)", fontWeight: 700, letterSpacing: "-0.03em", margin: "0 0 12px" }}>
+            Les associations près de chez vous
+          </h2>
+          <p style={{ fontSize: 16.5, color: "var(--muted)", margin: "0 0 28px", maxWidth: 760, lineHeight: 1.6 }}>
+            Chaque commune de France a sa page : la liste de ses associations classées par domaine
+            (sport, culture, solidarité, environnement, éducation, loisirs…), les plus actives en tête,
+            avec leur site et leurs réseaux quand ils ont été vérifiés.
+          </p>
+          <h3 style={{ fontSize: 17, fontWeight: 700, margin: "0 0 12px" }}>Grandes villes</h3>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 32 }}>
+            {GRANDES_VILLES.map(([nom, url]) => (
+              <a key={url} href={url} style={chipLien}>Associations à {nom}</a>
+            ))}
+          </div>
+          <h3 style={{ fontSize: 17, fontWeight: 700, margin: "0 0 12px" }}>Par département</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: "4px 20px" }}>
+            {Object.values(COVERED).sort((a, b) => a.code.localeCompare(b.code)).map((d) => (
+              <a key={d.code} href={`/${d.slug}`} style={{ fontSize: 14.5, color: "var(--ink)", textDecoration: "none", padding: "4px 0" }}>
+                <span style={{ color: "var(--muted)", fontVariantNumeric: "tabular-nums", marginRight: 8 }}>{d.code}</span>{d.nom}
+              </a>
+            ))}
+          </div>
+          <p style={{ margin: "28px 0 0", fontSize: 15 }}>
+            <a href="/territoires" style={{ color: "var(--accent)", fontWeight: 600, textDecoration: "none" }}>Toutes les communes, département par département →</a>
+          </p>
         </div>
       </section>
 
