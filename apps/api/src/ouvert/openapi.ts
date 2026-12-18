@@ -22,6 +22,7 @@ export function openapi(base: string): object {
       facebook: nullable("string"),
       instagram: nullable("string"),
       helloasso: nullable("string"),
+      lien_verifie: { type: "boolean", description: "Au moins un lien (site, Facebook, Instagram, HelloAsso) trouvé et vérifié par CarteAsso." },
       email: nullable("string"),
       telephone: nullable("string"),
       numero_rna: nullable("string", "Numéro au Répertoire National des Associations (W…) ; en Alsace-Moselle, numéro au registre des associations (A…, portail AMALIA)."),

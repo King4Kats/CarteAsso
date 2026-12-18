@@ -155,7 +155,17 @@ fetch("${ex}")
       a.email ? `<li><span class="nom">E-mail</span> <a href="mailto:${esc(a.email)}">${esc(a.email)}</a></li>` : "",
       a.telephone ? `<li><span class="nom">Téléphone</span> ${esc(a.telephone)}</li>` : "",
     ].join("");
-    const riche = Boolean(a.description || liensHtml || contact);
+    // Proposée à Google seulement si la fiche apporte quelque chose de plus que le registre :
+    // au moins un lien vérifié par CarteAsso ET une présentation (même règle que le sitemap,
+    // RICHE dans seo.service.ts). Les autres fiches (environ 1,8 million, rien d'autre que
+    // les données du RNA, publiées à l'identique par d'autres sites) restent en ligne et
+    // liées depuis les pages communes, mais en noindex.
+    // Pourquoi (18/12/2026) : le 13/12, pendant la mise à jour principale de Google de
+    // décembre, tout le site a perdu 97 % de ses impressions d'un coup (fiches, communes et
+    // accueil, pas un type de page en particulier). Google juge la qualité d'un site dans son
+    // ensemble ; deux millions de pages qui ne font que reprendre le registre tiraient tout
+    // le site vers le bas. Avant : était indexable toute fiche avec un objet déclaré.
+    const riche = Boolean(a.lien_verifie && a.description);
     const titre = `${a.nom}${a.commune ? ` — association ${aCommune(a.commune)}${a.code_postal ? ` (${a.code_postal})` : ""}` : ""}`;
     // Description coupée sur un mot entier (pas « laudiovi… »).
     const coupe = a.description && a.description.length > 140 ? `${a.description.slice(0, 140).replace(/\s+\S*$/, "")}…` : a.description;

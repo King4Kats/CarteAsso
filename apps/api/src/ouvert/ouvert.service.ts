@@ -67,6 +67,9 @@ export interface AssoOuverte {
   facebook: string | null;
   instagram: string | null;
   helloasso: string | null;
+  // Au moins un lien trouvé et vérifié par le pipeline (colonne `social`), pas seulement
+  // le site déclaré au RNA. Décide si la fiche est proposée à Google (ouvert.pages.ts).
+  lien_verifie: boolean;
   email: string | null;
   telephone: string | null;
   numero_rna: string | null;
@@ -325,6 +328,7 @@ export class OuvertService {
       facebook: lien(s.facebook),
       instagram: lien(s.instagram),
       helloasso: lien(s.helloasso),
+      lien_verifie: Boolean(lien(s.website) || lien(s.facebook) || lien(s.instagram) || lien(s.helloasso)),
       email: l.email || null,
       telephone: l.phone || null,
       numero_rna: l.rna_id,
