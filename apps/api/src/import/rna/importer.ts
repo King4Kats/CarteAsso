@@ -8,7 +8,7 @@
  */
 import { pointValide } from "./coordonnees";
 import { geocodeBatch, geocodeOne } from "../geocodage";
-import { dateCreationValide } from "../dates";
+import { dateCreationValide, dateDeclarationValide } from "../dates";
 import * as fs from "node:fs";
 import * as zlib from "node:zlib";
 import { parse } from "csv-parse";
@@ -62,8 +62,18 @@ export interface MappedRow {
   tags: string[];
   /** Date de création « AAAA-MM-JJ » (colonne date_creat), rangée dans meta.dateCreation. */
   dateCreation: string | null;
+  /** Date de dernière déclaration (colonne date_decla), rangée dans meta.dateDeclaration. */
+  dateDeclaration: string | null;
   lng: number | null;
   lat: number | null;
+}
+
+/** Dates du registre à ranger dans meta (seulement celles qui sont connues). */
+export function metaDates(r: Pick<MappedRow, "dateCreation" | "dateDeclaration">): Record<string, string> {
+  return {
+    ...(r.dateCreation ? { dateCreation: r.dateCreation } : {}),
+    ...(r.dateDeclaration ? { dateDeclaration: r.dateDeclaration } : {}),
+  };
 }
 
 /** Récupère la 1re valeur non vide parmi plusieurs noms de colonnes possibles. */
@@ -136,6 +146,7 @@ export function mapperLigneRna(
     region: regionFromDepartment(dept),
     tags: [pick(row, "nature"), pick(row, "groupement")].filter(Boolean),
     dateCreation: dateCreationValide(pick(row, "date_creat")),
+    dateDeclaration: dateDeclarationValide(pick(row, "date_decla")),
     lng: inline ? inline.lng : null,
     lat: inline ? inline.lat : null,
   };
@@ -220,7 +231,7 @@ export async function importRna(opts: ImportOptions): Promise<ImportReport> {
       const params: unknown[] = [
         r.rnaId, r.name, r.category, r.description, r.website, r.phone, r.email,
         r.address, r.postalCode, r.city, r.department, r.region, r.tags, status,
-        JSON.stringify(r.dateCreation ? { dateCreation: r.dateCreation } : {}),
+        JSON.stringify(metaDates(r)),
       ];
       if (hasGeo) params.push(r.lng, r.lat);
       // Si on a des coordonnées, on construit un point géographique PostGIS (4326 = système GPS classique).

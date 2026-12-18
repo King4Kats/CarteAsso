@@ -94,6 +94,7 @@ async function main(): Promise<void> {
     console.log(`  géocodées   : ${r.geocodees}`);
     console.log(`  dissoutes   : ${r.dissoutes}  (dépubliées)`);
     console.log(`  dates de création ajoutées ou corrigées : ${r.datesCreation}`);
+    console.log(`  dates de dernière déclaration ajoutées ou corrigées : ${r.datesDeclaration}`);
     if (r.dissolutionsSautees) console.log(`⚠️  Dissolutions sautées : ${r.dissolutionsSautees}`);
     console.log(`✅ mise à jour terminée en ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     console.log("ℹ️  Pense à `pnpm search:reindex -- --depuis <date de début>` puis `pnpm reposer:commune`.");

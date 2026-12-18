@@ -528,16 +528,30 @@ ${o.body}
     if (!c) return null;
     const deptCode = c.dept;
     const { nom: deptNom, region } = SEO_DEPARTEMENTS[deptCode];
-    // Au-delà de 600 associations (grandes villes), on garde d'abord celles qui ont un
-    // lien vérifié : la page montre les fiches les plus utiles, pas les 600 premiers noms.
+    // Ordre des listes (et choix des 600 montrées dans les grandes villes) : les associations
+    // les plus VIVANTES d'abord, pas l'ordre alphabétique. Avant le 18/12/2026, Lyon (4 liens
+    // vérifiés sur 20 753 fiches) ouvrait ses « Associations sportives » sur « 121 Horizons »
+    // et des équipages du 4L Trophy : les noms qui commencent par un chiffre passaient devant.
+    //  1. nombre de liens vérifiés par le pipeline (site, Facebook, Instagram, HelloAsso) ;
+    //  2. un site déclaré au RNA ;
+    //  3. la dernière déclaration au RNA (bureau, statuts, adresse), la plus récente d'abord,
+    //     sinon la date de création (fiches d'Alsace-Moselle, fiches pas encore mises à jour) ;
+    //  4. le nom, ceux qui commencent par une lettre avant ceux qui commencent par un chiffre.
     const rows = await this.db.execute<{ id: string; name: string; category_id: string; social: Record<string, string> | null; website: string | null }>(sql`
       SELECT id, name, category_id, social, website
       FROM associations
       WHERE ${this.filtreCommune(c)}
-      ORDER BY (coalesce(social, '{}'::jsonb) <> '{}'::jsonb) DESC, name ASC
+      ORDER BY (SELECT count(*) FROM jsonb_object_keys(coalesce(social, '{}'::jsonb))) DESC,
+               (coalesce(website, '') <> '') DESC,
+               coalesce(meta->>'dateDeclaration', meta->>'dateCreation') DESC NULLS LAST,
+               (name ~ '^[^[:alpha:]]') ASC, name ASC
       LIMIT ${MAX_LISTE}
     `);
     const items = rows.rows;
+    // Date de la fiche la plus récemment modifiée de la commune, en clair (« 15 décembre 2026 »).
+    const dMaj = new Date(c.updated);
+    const majListe = Number.isNaN(dMaj.getTime()) || dMaj.getFullYear() < 2025
+      ? null : dMaj.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
 
     // Une ligne <li> d'association (nom + catégorie + éventuel lien site officiel).
     // Le lien n'est rendu que s'il commence par http(s) : esc() neutralise les
@@ -687,6 +701,7 @@ ${ariane}
 ${themesPages ? `<div class="deps" style="margin:0 0 8px">${themesPages}</div>` : ""}
 ${carte}
 <h2>Liste des associations ${esc(deCommune(c.display))} par domaine</h2>
+<p class="lead" style="font-size:14px">Les associations les plus actives sont en tête : d'abord celles dont le site ou les réseaux ont été vérifiés, puis celles qui ont fait une déclaration récente au registre des associations (changement de bureau, de statuts, d'adresse).${majListe ? ` Liste mise à jour le ${esc(majListe)}.` : ""}</p>
 ${sections}
 ${reste}
 ${faqHtml}

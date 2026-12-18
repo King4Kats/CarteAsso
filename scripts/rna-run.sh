@@ -89,7 +89,7 @@ if [ $code -ne 0 ]; then
   alerte "L'import a échoué (code $code).\n$(echo "$sortie" | tail -8)"
   exit 1
 fi
-BILAN="$(echo "$sortie" | grep -E 'lues|écartées|nouvelles|modifiées|géocodées|dissoutes|dates de création|Dissolutions sautées|terminée' | sed 's/^ */  /')"
+BILAN="$(echo "$sortie" | grep -E 'lues|écartées|nouvelles|modifiées|géocodées|dissoutes|dates de création|dates de dernière déclaration|Dissolutions sautées|terminée' | sed 's/^ */  /')"
 if [ -n "$A_BLANC" ]; then
   echo "simulation : rien d'écrit"
   printf "%s\n" "$BILAN"

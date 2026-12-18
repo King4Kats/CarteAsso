@@ -16,3 +16,12 @@ export function dateCreationValide(v: string | null | undefined): string | null 
   if (iso > new Date().toISOString().slice(0, 10)) return null;
   return iso;
 }
+
+/**
+ * Date de DERNIÈRE DÉCLARATION au RNA (colonne date_decla), gardée dans `meta.dateDeclaration` :
+ * changement de bureau, de statuts, d'adresse… C'est le meilleur signe de vie dont on dispose pour
+ * toute la France : en 12/2026, 57 % des associations actives avaient déclaré quelque chose depuis
+ * 2019, 43 % jamais rien depuis leur création. Sert à trier les listes des pages communes (les plus
+ * vivantes d'abord). Même format et mêmes contrôles que la date de création.
+ */
+export const dateDeclarationValide = dateCreationValide;

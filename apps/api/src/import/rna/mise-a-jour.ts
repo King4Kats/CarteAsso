@@ -17,6 +17,8 @@
  *  - date de création (meta.dateCreation, « AAAA-MM-JJ ») : écrite si elle manque ou diffère, par un
  *    UPDATE groupé qui ne touche QUE cette clé de meta et pas updated_at (ce n'est pas un changement
  *    visible dans la recherche). Le premier passage sert donc aussi de rattrapage des dates ;
+ *  - date de dernière déclaration (meta.dateDeclaration, depuis le 18/12/2026) : même traitement,
+ *    dans le même UPDATE groupé. Elle trie les listes des pages communes ;
  *  - association connue et publiée, DISSOUTE depuis (date de dissolution dans le fichier) :
  *    dépubliée (status 'pending'), jamais supprimée ;
  *  - rien d'autre : une ligne identique ne déclenche aucune écriture (updated_at inchangé), ce qui
@@ -29,7 +31,7 @@
 import { Pool } from "pg";
 import { getEnv } from "../../config/env";
 import { geocodeBatch } from "../geocodage";
-import { mapperLigneRna, ouvrirFichierRna, type MappedRow } from "./importer";
+import { mapperLigneRna, metaDates, ouvrirFichierRna, type MappedRow } from "./importer";
 
 export interface MiseAJourRnaOptions {
   file: string;
@@ -52,6 +54,8 @@ export interface MiseAJourRnaReport {
   dissoutes: number;
   /** Fiches existantes dont la date de création a été ajoutée ou corrigée (meta.dateCreation). */
   datesCreation: number;
+  /** Fiches existantes dont la date de dernière déclaration a été ajoutée ou corrigée. */
+  datesDeclaration: number;
   /** Raison pour laquelle les dissolutions n'ont pas été appliquées (garde-fou). */
   dissolutionsSautees?: string;
 }
@@ -73,6 +77,7 @@ interface Existante {
   phone: string | null;
   email: string | null;
   date_creation: string | null;
+  date_declaration: string | null;
 }
 
 /** Comparaison tolérante : casse, espaces multiples et vides ne comptent pas comme un changement. */
@@ -85,7 +90,7 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
   const pool = new Pool({ connectionString: env.DATABASE_URL });
   const report: MiseAJourRnaReport = {
     lues: 0, ecartees: 0, nouvelles: 0, modifiees: 0, demenagees: 0, geocodees: 0, dissoutes: 0,
-    datesCreation: 0,
+    datesCreation: 0, datesDeclaration: 0,
   };
   const batchSize = opts.batchSize ?? 2000;
   let seq = 0;
@@ -111,7 +116,7 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
     if (lot.length === 0) return;
     const { rows } = await pool.query<Existante>(
       `SELECT id, rna_id, source, status, name, description, address, postal_code, city, phone, email,
-              meta->>'dateCreation' AS date_creation
+              meta->>'dateCreation' AS date_creation, meta->>'dateDeclaration' AS date_declaration
          FROM associations WHERE rna_id = ANY($1::text[])`,
       [lot.map((r) => r.rnaId)],
     );
@@ -119,7 +124,7 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
 
     const nouvelles: MappedRow[] = [];
     const modifiees: { r: MappedRow; e: Existante; demenage: boolean }[] = [];
-    const dates: { id: string; date: string }[] = [];
+    const dates: { id: string; creation: string | null; declaration: string | null }[] = [];
     for (const r of lot) {
       const e = enBase.get(r.rnaId);
       if (!e) {
@@ -128,7 +133,9 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
       }
       // Fiche saisie à la main ou retirée à la demande de l'association : on n'y touche pas.
       if (e.source !== "rna" || e.status === "retiree") continue;
-      if (r.dateCreation && r.dateCreation !== e.date_creation) dates.push({ id: e.id, date: r.dateCreation });
+      const creation = r.dateCreation && r.dateCreation !== e.date_creation ? r.dateCreation : null;
+      const declaration = r.dateDeclaration && r.dateDeclaration !== e.date_declaration ? r.dateDeclaration : null;
+      if (creation || declaration) dates.push({ id: e.id, creation, declaration });
       const demenage =
         norm(r.address) !== norm(e.address) || norm(r.postalCode) !== norm(e.postal_code) || norm(r.city) !== norm(e.city);
       const change =
@@ -141,7 +148,8 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
     report.nouvelles += nouvelles.length;
     report.modifiees += modifiees.length;
     report.demenagees += modifiees.filter((m) => m.demenage).length;
-    report.datesCreation += dates.length;
+    report.datesCreation += dates.filter((d) => d.creation).length;
+    report.datesDeclaration += dates.filter((d) => d.declaration).length;
     if (opts.dryRun) return;
 
     for (const r of nouvelles) {
@@ -149,7 +157,7 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
       const params: unknown[] = [
         r.rnaId, r.name, r.category, r.description, r.website, r.phone, r.email,
         r.address, r.postalCode, r.city, r.department, r.region, r.tags,
-        JSON.stringify(r.dateCreation ? { dateCreation: r.dateCreation } : {}),
+        JSON.stringify(metaDates(r)),
       ];
       if (hasGeo) params.push(r.lng, r.lat);
       const location = hasGeo ? "ST_SetSRID(ST_MakePoint($15,$16),4326)" : "NULL";
@@ -181,14 +189,16 @@ export async function mettreAJourRna(opts: MiseAJourRnaOptions): Promise<MiseAJo
       );
     }
 
-    // Dates de création : un seul UPDATE pour tout le lot, sans toucher updated_at.
+    // Dates (création, dernière déclaration) : un seul UPDATE pour tout le lot, sans toucher
+    // updated_at. jsonb_strip_nulls : une date inchangée (null ici) n'efface pas celle en base.
     if (dates.length > 0) {
       await pool.query(
         `UPDATE associations a
-            SET meta = COALESCE(a.meta, '{}'::jsonb) || jsonb_build_object('dateCreation', v.d)
-           FROM unnest($1::uuid[], $2::text[]) AS v(id, d)
+            SET meta = COALESCE(a.meta, '{}'::jsonb)
+                       || jsonb_strip_nulls(jsonb_build_object('dateCreation', v.c, 'dateDeclaration', v.d))
+           FROM unnest($1::uuid[], $2::text[], $3::text[]) AS v(id, c, d)
           WHERE a.id = v.id AND a.status <> 'retiree'`,
-        [dates.map((d) => d.id), dates.map((d) => d.date)],
+        [dates.map((d) => d.id), dates.map((d) => d.creation), dates.map((d) => d.declaration)],
       );
     }
     if (opts.pauseMs) await new Promise((ok) => setTimeout(ok, opts.pauseMs));
