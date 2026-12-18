@@ -714,13 +714,13 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
       }}>
         {/* Soutiens, comme sur le flyer (ajouté le 05/12/2026). */}
         <div style={{ flexBasis: "100%", display: "flex", flexDirection: "column", alignItems: "center", gap: 10, paddingBottom: 20, marginBottom: 8, borderBottom: "1px solid var(--hairline)" }}>
-          <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: "0.12em", color: "var(--muted)" }}>SOUTENU PAR</span>
+          <span style={{ fontSize: 11.5, fontWeight: 600, letterSpacing: "0.12em", color: "var(--muted)" }}>SOUTENU PAR</span>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 36, flexWrap: "wrap" }}>
             <a href="https://temonia.fr" target="_blank" rel="noopener noreferrer" title="Témonia — Faire vivre le patrimoine immatériel">
               <img src="/soutiens/temonia.svg?v=1" alt="Témonia" width={150} height={57} style={{ display: "block", height: 57, width: "auto" }} />
             </a>
             <a href="https://www.fetes-de-france.fr" target="_blank" rel="noopener noreferrer" title="FCF France — Festivals, Carnavals et Fêtes de France">
-              <img src="/soutiens/fcf-france.png?v=1" alt="FCF France — Festivals, Carnavals et Fêtes de France" width={99} height={90} style={{ display: "block", height: 90, width: "auto" }} />
+              <img src="/soutiens/fcf-france.png?v=2" alt="FCF France — Festivals, Carnavals et Fêtes de France" width={99} height={90} style={{ display: "block", height: 90, width: "auto" }} />
             </a>
           </div>
         </div>

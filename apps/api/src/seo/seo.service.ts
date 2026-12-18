@@ -453,13 +453,19 @@ export class SeoService implements OnModuleInit {
 <script defer src="/stats.js"></script>
 ${o.head ?? ""}<style>
 :root{--ink:#15151b;--muted:#6b7280;--accent:#ff2d78;--bg:#fff;--soft:#fbfbf9;--line:#ececec}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg);line-height:1.6}
+/* Même police que l'accueil (18/12/2026) : avant, la police système, et Segoe UI en 800 sous
+   Windows donnait des titres noirs et écrasés. Fichiers copiés du paquet @fontsource dans
+   apps/web/public/fonts (même origine : la CSP font-src 'self' les accepte). */
+@font-face{font-family:"Plus Jakarta Sans";font-weight:400;font-display:swap;src:url(/fonts/plus-jakarta-sans-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:600;font-display:swap;src:url(/fonts/plus-jakarta-sans-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:700;font-display:swap;src:url(/fonts/plus-jakarta-sans-latin-700-normal.woff2) format("woff2")}
+*{box-sizing:border-box}body{margin:0;font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg);line-height:1.6}
 .wrap{max-width:880px;margin:0 auto;padding:20px 20px 64px}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--line);margin-bottom:28px}
 .logo{font-weight:800;font-size:20px;letter-spacing:-.02em;color:var(--ink);text-decoration:none}.logo span{color:var(--accent)}
 .cta{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px;white-space:nowrap}
-h1{font-size:clamp(26px,5vw,38px);font-weight:800;letter-spacing:-.03em;line-height:1.1;margin:0 0 12px}
-h2{font-size:20px;font-weight:800;letter-spacing:-.02em;margin:32px 0 12px}
+h1{font-size:clamp(26px,5vw,38px);font-weight:700;letter-spacing:-.03em;line-height:1.1;margin:0 0 12px}
+h2{font-size:20px;font-weight:700;letter-spacing:-.02em;margin:32px 0 12px}
 h3{font-size:16px;font-weight:700;margin:20px 0 6px;color:var(--ink)}
 .lead{font-size:17px;color:var(--muted);margin:0 0 28px}
 .lead strong{color:var(--ink);font-weight:700}
@@ -499,7 +505,7 @@ table.stats td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:
 </header>
 ${o.share ?? ""}
 ${o.body}
-<div style="text-align:center;margin:40px 0 0;padding-top:24px;border-top:1px solid #e5e5ea"><div style="font-size:11.5px;font-weight:800;letter-spacing:.12em;color:#8a8a99;margin-bottom:10px">SOUTENU PAR</div><a href="https://temonia.fr" rel="noopener" title="Témonia — Faire vivre le patrimoine immatériel" style="display:inline-block;vertical-align:middle;margin:0 18px"><img src="/soutiens/temonia.svg?v=1" alt="Témonia" width="150" height="57" style="height:57px;width:auto"></a><a href="https://www.fetes-de-france.fr" rel="noopener" title="FCF France — Festivals, Carnavals et Fêtes de France" style="display:inline-block;vertical-align:middle;margin:0 18px"><img src="/soutiens/fcf-france.png?v=1" alt="FCF France — Festivals, Carnavals et Fêtes de France" width="99" height="90" style="height:90px;width:auto"></a></div>
+<div style="text-align:center;margin:40px 0 0;padding-top:24px;border-top:1px solid #e5e5ea"><div style="font-size:11.5px;font-weight:600;letter-spacing:.12em;color:#8a8a99;margin-bottom:10px">SOUTENU PAR</div><a href="https://temonia.fr" rel="noopener" title="Témonia — Faire vivre le patrimoine immatériel" style="display:inline-block;vertical-align:middle;margin:0 18px"><img src="/soutiens/temonia.svg?v=1" alt="Témonia" width="150" height="57" style="height:57px;width:auto"></a><a href="https://www.fetes-de-france.fr" rel="noopener" title="FCF France — Festivals, Carnavals et Fêtes de France" style="display:inline-block;vertical-align:middle;margin:0 18px"><img src="/soutiens/fcf-france.png?v=2" alt="FCF France — Festivals, Carnavals et Fêtes de France" width="99" height="90" style="height:90px;width:auto"></a></div>
 <footer>Données issues du Répertoire National des Associations (RNA) et du registre des associations d'Alsace-Moselle (AMALIA), publiés sur data.gouv.fr, et enrichissements CarteAsso, sous <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/" rel="license">Licence Ouverte 2.0</a> (réutilisation libre avec mention « CarteAsso — ${HOST} »). · <a href="/">Accueil</a> · <a href="/territoires">Toutes les communes</a> · <a href="/chiffres">Les associations en chiffres</a> · <a href="/mairies">Vous êtes une mairie ?</a> · <a href="/badge">Vous êtes une association ?</a> · <a href="/qui-sommes-nous">Qui sommes-nous ?</a> · <a href="/mentions-legales">Mentions légales</a> · <a href="/confidentialite">Confidentialité</a></footer>
 </div></body></html>`;
   }
@@ -1273,7 +1279,7 @@ ${this.autresDepts(deptSlug)}`;
         const stat = byDept[code] ?? { communes: 0, assos: 0 };
         return `  <a href="/${d.slug}">${esc(d.nom)} <span class="c">${stat.assos} assos · ${stat.communes} communes</span></a>`;
       }).join("\n");
-      return `<h2 style="font-size:18px;margin:28px 0 12px;font-weight:800">${esc(region)}</h2>\n<div class="grid">\n${cards}\n</div>`;
+      return `<h2 style="font-size:18px;margin:28px 0 12px;font-weight:700">${esc(region)}</h2>\n<div class="grid">\n${cards}\n</div>`;
     }).join("\n");
     const totalAssos = Object.values(byDept).reduce((s, e) => s + e.assos, 0);
     const title = "Associations par commune en France — CarteAsso";
