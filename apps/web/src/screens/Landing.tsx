@@ -220,9 +220,10 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
             )}
             <button className="btn btn-sm" style={navLink} onClick={() => setModal("recenser")}>Référencer / déréférencer</button>
             <a className="btn btn-sm" style={navLink} href="#stats">Les données</a>
-            {/* Deux portes d'entrée (05/12/2026) : la mairie intègre la carte de sa commune,
-                l'association pose le badge (pages générées par l'API). */}
-            <a className="btn btn-sm" style={navLink} href="/mairies">Vous êtes une mairie ?</a>
+            {/* « Qui sommes-nous ? » a pris ici la place de « Vous êtes une mairie ? » le 18/12/2026
+                (la page mairies reste dans le pied de page). L'association pose le badge.
+                Pages générées par l'API. */}
+            <a className="btn btn-sm" style={navLink} href="/qui-sommes-nous">Qui sommes-nous ?</a>
             <a className="btn btn-sm" style={navLink} href="/badge">Vous êtes une association ?</a>
             <a className="btn btn-sm" style={navLink} href="#quarantaine">Trier les liens</a>
             <a className="btn btn-accent btn-sm" href="#dons" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -257,7 +258,7 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
                     href="#stats" onClick={() => setMenuOpen(false)}>Les données</a>
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
-                    href="/mairies">Vous êtes une mairie ?</a>
+                    href="/qui-sommes-nous">Qui sommes-nous ?</a>
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
                     href="/badge">Vous êtes une association ?</a>
                   <a className="btn btn-sm" style={{ ...navLink, justifyContent: "flex-start", width: "100%" }}
@@ -743,6 +744,9 @@ export function Landing({ onSelect, onExplore, onPortal, dept }: {
         </a>
         <a href="/mairies" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
           Vous êtes une mairie ?
+        </a>
+        <a href="/qui-sommes-nous" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>
+          Qui sommes-nous ?
         </a>
         {/* Pages juridiques obligatoires, rendues par l'API (comme /chiffres). */}
         <a href="/mentions-legales" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none", fontWeight: 600, fontFamily: "var(--font)" }}>

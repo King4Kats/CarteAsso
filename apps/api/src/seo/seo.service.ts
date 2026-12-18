@@ -16,6 +16,7 @@ import { SEO_DEPARTEMENTS, SEO_DEPT_CODES, SEO_CODE_BY_SLUG } from "./territoire
 import { getEnv } from "../config/env";
 import { renderOg } from "./og-image";
 import { confidentialiteBody, mentionsBody, type Editeur } from "./legal";
+import { QUI_STYLE, quiBody } from "./qui";
 import { cleCommune, communeOfficielle, distanceKm } from "./communes-officielles";
 import { nomLisible, texteLisible } from "./texte-rna";
 
@@ -499,7 +500,7 @@ table.stats td.n{text-align:right;font-variant-numeric:tabular-nums;font-weight:
 ${o.share ?? ""}
 ${o.body}
 <div style="text-align:center;margin:40px 0 0;padding-top:24px;border-top:1px solid #e5e5ea"><div style="font-size:11.5px;font-weight:800;letter-spacing:.12em;color:#8a8a99;margin-bottom:10px">SOUTENU PAR</div><a href="https://temonia.fr" rel="noopener" title="Témonia — Faire vivre le patrimoine immatériel" style="display:inline-block;vertical-align:middle;margin:0 18px"><img src="/soutiens/temonia.svg?v=1" alt="Témonia" width="150" height="57" style="height:57px;width:auto"></a><a href="https://www.fetes-de-france.fr" rel="noopener" title="FCF France — Festivals, Carnavals et Fêtes de France" style="display:inline-block;vertical-align:middle;margin:0 18px"><img src="/soutiens/fcf-france.png?v=1" alt="FCF France — Festivals, Carnavals et Fêtes de France" width="99" height="90" style="height:90px;width:auto"></a></div>
-<footer>Données issues du Répertoire National des Associations (RNA) et du registre des associations d'Alsace-Moselle (AMALIA), publiés sur data.gouv.fr, et enrichissements CarteAsso, sous <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/" rel="license">Licence Ouverte 2.0</a> (réutilisation libre avec mention « CarteAsso — ${HOST} »). · <a href="/">Accueil</a> · <a href="/territoires">Toutes les communes</a> · <a href="/chiffres">Les associations en chiffres</a> · <a href="/mairies">Vous êtes une mairie ?</a> · <a href="/badge">Vous êtes une association ?</a> · <a href="/mentions-legales">Mentions légales</a> · <a href="/confidentialite">Confidentialité</a></footer>
+<footer>Données issues du Répertoire National des Associations (RNA) et du registre des associations d'Alsace-Moselle (AMALIA), publiés sur data.gouv.fr, et enrichissements CarteAsso, sous <a href="https://www.etalab.gouv.fr/licence-ouverte-open-licence/" rel="license">Licence Ouverte 2.0</a> (réutilisation libre avec mention « CarteAsso — ${HOST} »). · <a href="/">Accueil</a> · <a href="/territoires">Toutes les communes</a> · <a href="/chiffres">Les associations en chiffres</a> · <a href="/mairies">Vous êtes une mairie ?</a> · <a href="/badge">Vous êtes une association ?</a> · <a href="/qui-sommes-nous">Qui sommes-nous ?</a> · <a href="/mentions-legales">Mentions légales</a> · <a href="/confidentialite">Confidentialité</a></footer>
 </div></body></html>`;
   }
 
@@ -783,6 +784,15 @@ ${sections}</div>
   private editeur(): Editeur {
     const env = getEnv();
     return { nom: env.EDITEUR_NOM, siret: env.EDITEUR_SIRET, email: env.CONTACT_EMAIL };
+  }
+
+  /** Page /qui-sommes-nous : les deux soutiens et l'auteur, avec logo et lien (voir qui.ts). */
+  quiPage(): string {
+    return this.doc({
+      title: "Qui sommes-nous ? — CarteAsso",
+      desc: "CarteAsso, la carte gratuite des associations de France : qui la fait et qui la soutient (Témonia, FCF France).",
+      canonical: `${BASE}/qui-sommes-nous`, head: QUI_STYLE, body: quiBody(esc),
+    });
   }
 
   /** Page /mentions-legales (obligation LCEN : éditeur, hébergeur, contact). */
@@ -1297,6 +1307,7 @@ ${sections}`;
       `<url><loc>${BASE}/chiffres</loc><lastmod>${mod}</lastmod><changefreq>daily</changefreq><priority>0.9</priority></url>`,
       `<url><loc>${BASE}/mairies</loc><lastmod>${mod}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
       `<url><loc>${BASE}/badge</loc><lastmod>${mod}</lastmod><changefreq>monthly</changefreq><priority>0.5</priority></url>`,
+      `<url><loc>${BASE}/qui-sommes-nous</loc><lastmod>${mod}</lastmod><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
       `<url><loc>${BASE}/territoires</loc><lastmod>${mod}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`,
       ...Object.values(SEO_DEPARTEMENTS).map((d) =>
         `<url><loc>${BASE}/${d.slug}</loc><lastmod>${mod}</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>`),

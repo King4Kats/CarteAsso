@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <!-- Le « F. » du logo, dessiné pixel par pixel : fond du site, lettre claire, point vert acide. -->
+  <rect width="16" height="16" rx="3" fill="#0b0b0d"/>
+  <path fill="#f2f2ee" d="M4 3h7v2H6v2h4v2H6v4H4z"/>
+  <rect x="10" y="11" width="2" height="2" fill="#d7fc51"/>
+</svg>
